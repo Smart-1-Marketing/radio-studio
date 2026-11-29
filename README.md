@@ -134,3 +134,13 @@ Three things deliberately run while the client is doing something else:
 - ElevenLabs voice matching scores the library's own labels. A small account with few voices will return weaker matches; adding voices to the account improves it immediately.
 - Banner artwork is generated once per tone, not once per spot, so a :15 and :30 in the same tone share a banner.
 - The image model is told not to render text; the headline, subline, CTA and the client's logo are composited by Cloudinary afterward, which keeps the type crisp and the logo exact.
+
+## Station workspace pilot
+
+Use Node 24 LTS for this separate SaaS entry point. It uses Node's SQLite driver and a dedicated workspace database. Each single-use invitation creates one organization with an owner login. The owner can add clients, start an unassigned spec or a client draft, compare three AI-written 30-second scripts, and save a chosen or custom script.
+
+Run `npm install`, then `npm run saas`. Open http://localhost:3100/join. In a second terminal in the same checkout, run `npm run --silent saas:invite` and paste the resulting code into the signup form. Invitations expire in seven days. Run `npm run test:saas` for the two-station acceptance test.
+
+For a hosted pilot, start this entry point as its own Node 24 service with `npm run saas`. Set `RADIO_SAAS_URL` to its public HTTPS origin, and `RADIO_SAAS_DATA_DIR` to a directory on a persistent disk. Create invitations using that same service and disk. An optional `OPENAI_API_KEY` enables the existing commercial script writer. Each organization gets ten sets of scripts per UTC day during the pilot. Each request writes three styles. A failed generation counts toward that allowance. Manual scripts work without a provider.
+
+The pilot covers onboarding through saved scripts. Audio production, phone recording, revision-bound client approvals, downloads, staff invitations, password recovery and subscriptions are subsequent integrations. The original studio retains its existing entry point.
