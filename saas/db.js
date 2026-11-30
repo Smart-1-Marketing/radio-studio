@@ -38,6 +38,16 @@ export function openDatabase(root) {
       version INTEGER NOT NULL DEFAULT 1,
       FOREIGN KEY(station, client) REFERENCES clients(station, id)
     );
+    CREATE TABLE IF NOT EXISTS spot_versions(
+      spot INTEGER PRIMARY KEY REFERENCES spots(id),
+      source INTEGER NOT NULL REFERENCES spots(id),
+      original INTEGER NOT NULL REFERENCES spots(id),
+      edition INTEGER NOT NULL CHECK(edition >= 2),
+      request_id TEXT NOT NULL,
+      fingerprint TEXT NOT NULL,
+      UNIQUE(original, edition),
+      UNIQUE(source, request_id)
+    );
     CREATE TABLE IF NOT EXISTS takes(
       spot INTEGER PRIMARY KEY REFERENCES spots(id), id TEXT UNIQUE NOT NULL, version INTEGER NOT NULL,
       mime TEXT NOT NULL, audio BLOB NOT NULL, review TEXT UNIQUE, expires INTEGER,

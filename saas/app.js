@@ -3,11 +3,15 @@ import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { readFileSync } from 'node:fs';
 import { digest, token, transaction } from './db.js';
-import { access, dashboard, editor, page, esc } from './views.js';
+import { access, newSpot, editor, page, esc } from './views.js';
 import { publicReviews, stationAudio, audioPanel } from './delivery.js';
+import { stationRevisions, revisionPanel, saveStudioScript, versionFields } from './revisions.js';
+import { registerLibrary } from './library.js';
+import { registerClientRoutes } from './clients.js';
 import { toneById } from '../src/catalog.js';
 
 const derive = promisify(scrypt);
+const editorTools = readFileSync(new URL('./editor-tools.js', import.meta.url), 'utf8');
 const day = 86400000;
 const cookie = 'radio_station_session';
 const cookieOpts = { httpOnly: true, sameSite: 'lax', path: '/' };
@@ -90,15 +94,14 @@ export function createApp({ db, origin, writeScripts, renderVoice }) {
     db.prepare('DELETE FROM sessions WHERE hash=?').run(req.sessionHash);
     res.clearCookie(cookie,{...cookieOpts,secure}).redirect(303,'/login');
   });
-  app.get('/', (req,res) => {
-    const clients = db.prepare('SELECT id,name FROM clients WHERE station=? ORDER BY name COLLATE NOCASE').all(req.station.id);
-    const spots = db.prepare('SELECT spots.id,title,clients.name AS client_name FROM spots LEFT JOIN clients ON clients.id=spots.client AND clients.station=spots.station WHERE spots.station=? ORDER BY spots.id DESC').all(req.station.id);
-    res.send(dashboard(req.station,clients,spots));
-  });
-  app.post('/clients', (req,res) => {
-    const result = db.prepare('INSERT INTO clients(station,name) VALUES (?,?) ON CONFLICT DO NOTHING').run(req.station.id,value(req.body,'name',120));
-    if (!result.changes) reject(409,'This client already exists.');
-    res.redirect(303,'/');
+  app.get('/editor-tools.js',(req,res) => res.type('js').send(editorTools));
+  registerClientRoutes(app, db);
+  registerLibrary(app, db);
+  app.get('/spots/new', (req,res) => {
+    const clients = db.prepare(`SELECT c.id,c.name,p.brief_notes FROM clients c
+      LEFT JOIN client_profiles p ON p.client=c.id AND p.station=c.station
+      WHERE c.station=? ORDER BY c.name COLLATE NOCASE`).all(req.station.id);
+    res.send(newSpot(req.station,clients));
   });
   app.post('/spots', (req,res) => {
     const client = value(req.body,'client',32,true) || null;
@@ -112,10 +115,16 @@ export function createApp({ db, origin, writeScripts, renderVoice }) {
     next();
   });
   stationAudio(app, db, renderVoice);
+  stationRevisions(app, db);
   app.get('/spots/:id',(req,res) => {
     const options = db.prepare('SELECT options FROM writing_jobs WHERE spot=?').get(req.spot.id)?.options;
     const clients = db.prepare('SELECT id,name FROM clients WHERE station=? ORDER BY name COLLATE NOCASE').all(req.station.id);
-    res.send(editor(req.station,req.spot,JSON.parse(options || '[]'),Boolean(writeScripts),clients,audioPanel(db,req.spot,origin,Boolean(renderVoice))));
+    const recorded = Boolean(db.prepare('SELECT 1 FROM takes WHERE spot=?').get(req.spot.id));
+    res.send(editor(req.station, req.spot, {
+      clients, options: JSON.parse(options || '[]'), canWrite: Boolean(writeScripts),
+      audio: audioPanel(db,req.spot,origin,Boolean(renderVoice)), revisions: revisionPanel(db,req.spot),
+      fields: versionFields(req.spot), recorded, saved: req.query.saved === 'script'
+    }));
   });
   app.post('/spots/:id/attach',(req,res) => {
     const client = value(req.body,'client',32);
@@ -128,6 +137,10 @@ export function createApp({ db, origin, writeScripts, renderVoice }) {
   });
   app.post('/spots/:id/script',(req,res) => {
     const script = value(req.body,'script',8000,true);
+    if (req.body.snapshot !== undefined || req.body.request_id !== undefined) {
+      const id = saveStudioScript(db,req,script);
+      return res.redirect(303,'/spots/'+id+'?saved=script');
+    }
     const result = db.prepare('UPDATE spots SET script=?,version=version+(script!=?) WHERE station=? AND id=? AND version=?')
       .run(script,script,req.station.id,req.spot.id,value(req.body,'version',20));
     if (!result.changes) reject(409,'This script changed in another tab. Reopen the spot before saving.');

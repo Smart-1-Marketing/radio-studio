@@ -1,3 +1,5 @@
+import { countWords, WORDS_PER_SECOND } from '../src/services/speech.js';
+
 export const esc = (value) => String(value ?? '').replace(/[&<>"']/g, ch => ({
   '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
 }[ch]));
@@ -5,11 +7,13 @@ export const esc = (value) => String(value ?? '').replace(/[&<>"']/g, ch => ({
 function field(label, name, type = 'text', attrs = '') {
   return `<label>${label}<input type="${type}" name="${name}" required ${attrs}></label>`;
 }
-export function page(title, body, station) {
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>${esc(title)} · Radio Studio</title><link rel="stylesheet" href="/studio.css">
-  <header><a href="/">Radio Studio</a>${station ? `<form action="/logout" method="post"><button class="link">Sign out</button></form>` : ''}</header>
-  <main><h1>${esc(title)}</h1>${body}</main></html>`;
+export function page(title, body, station, {library=false}={}) {
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>${esc(title)} · Radio Studio</title><link rel="stylesheet" href="/studio.css"></head><body>
+  <header class="mast"><div class="mast-inner"><a class="wordmark" href="/"><span aria-hidden="true" class="signal"><i></i><i></i><i></i><i></i><i></i></span>Radio Studio</a>
+  ${station ? `<nav aria-label="Workspace"><a href="/">Spot library</a><a href="/clients">Clients</a></nav>
+  <form action="/logout" method="post"><button class="link">Sign out</button></form>` : ''}</div></header>
+  <main class="${library?'workspace':'inner-page'}">${library?'':'<h1>'+esc(title)+'</h1>'}${body}</main></body></html>`;
 }
 export function access(join) {
   const title = join ? 'Set up your workspace' : 'Sign in';
@@ -20,30 +24,33 @@ export function access(join) {
     <button>${join ? 'Create workspace' : title}</button></form></section>
     <p><a href="/${join ? 'login' : 'join'}">${join ? 'Already registered? Sign in' : 'Have an invitation? Create your workspace'}</a></p>`);
 }
-export function dashboard(station, clients, spots) {
-  const options = clients.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
-  return page(station.name, `<section><h2>Start a spot</h2><form action="/spots" method="post">
+export function newSpot(station, clients) {
+  const options = clients.map(c => `<option value="${c.id}" data-brief="${esc(c.brief_notes)}">${esc(c.name)}</option>`).join('');
+  return page('New spot', `<p><a href="/">Back to spot library</a></p><section><form action="/spots" method="post">
     ${field('Spot name','title','text','maxlength="140"')}
-    <label>Client<select name="client"><option value="">Spec spot</option>${options}</select></label>
-    <label>What should listeners know?<textarea name="brief" required maxlength="4000"></textarea></label>
-    <button>Create draft</button></form></section>
-    <section><h2>Spot library</h2>${spots.length ? '<ul>' + spots.map(s => `<li><a href="/spots/${s.id}">${esc(s.title)}</a><small>${esc(s.client_name || 'Spec spot')}</small></li>`).join('') + '</ul>' : '<p>Your saved spots will appear here.</p>'}</section>
-    <section><details><summary>Clients (${clients.length})</summary><ul>${clients.map(c => `<li>${esc(c.name)}</li>`).join('')}</ul>
-    <form action="/clients" method="post">${field('Client name','name','text','maxlength="120"')}<button>Add client</button></form></details></section>`, station);
+    <label>Client<select aria-label="Client" id="draft-client" name="client"><option value="">Spec spot</option>${options}</select></label>
+    <label>What should listeners know?<textarea id="draft-brief" name="brief" rows="4" required maxlength="4000"></textarea></label>
+    <button>Create draft</button></form><script defer src="/editor-tools.js"></script></section>`, station);
 }
-export function editor(station, spot, options, canWrite, clients, audio = '') {
-  return page(spot.title, `<p><a href="/">Back to workspace</a></p><section><h2>Brief</h2>
+export function editor(station, spot, {options, canWrite, clients, audio, revisions, fields, recorded, saved}) {
+  const wordCount = countWords(spot.script);
+  return page(spot.title, `<p><a href="/">Back to spot library</a></p>
+  ${saved ? '<p class="notice" role="status">Script saved.</p>' : ''}
+  <section><h2>Brief</h2>
   <p class="copy">${esc(spot.brief)}</p></section>
-  ${options.length ? '<section><h2>Choose a script</h2>' + options.map(o => `<article><h3>${esc(o.label)}</h3><p class="copy">${esc(o.script)}</p>
-  <form action="/spots/${spot.id}/script" method="post"><input type="hidden" name="version" value="${spot.version}">
-  <input type="hidden" name="script" value="${esc(o.script)}"><button>Use this script</button></form></article>`).join('') + '</section>' :
+  ${options.length ? '<section><h2>Choose a script</h2><div class="script-options">' + options.map(o => `<article><h3>${esc(o.label)}</h3><p class="copy">${esc(o.script)}</p>
+  <form action="/spots/${spot.id}/script" method="post">${fields}<input type="hidden" name="version" value="${spot.version}">
+  <input type="hidden" name="script" value="${esc(o.script)}"><button>Use this script</button></form></article>`).join('') + '</div></section>' :
   canWrite ? `<section><form action="/spots/${spot.id}/options" method="post">
   ${spot.client ? '' : field('Advertiser name','advertiser','text','maxlength="120"')}
   <button>Write three 30-second scripts</button></form></section>` : ''}
-  <section><h2>Your script</h2><form action="/spots/${spot.id}/script" method="post">
+  <section><h2>Your script</h2><form action="/spots/${spot.id}/script" method="post">${fields}
   <input type="hidden" name="version" value="${spot.version}">
-  <label>Words to record<textarea rows="8" maxlength="8000" name="script">${esc(spot.script)}</textarea></label>
-  <button>Save script</button></form></section>
+  <label>Words to record<textarea aria-label="Words to record" id="script-words" rows="8" maxlength="8000" name="script">${esc(spot.script)}</textarea></label>
+  <p class="timing"><span id="word-count">${wordCount} ${wordCount===1?'word':'words'}</span> · <span id="read-clock" data-rate="${WORDS_PER_SECOND}">About ${Math.ceil(wordCount / WORDS_PER_SECOND)} sec to read</span></p>
+  ${recorded?'<p>Changed copy saves as a new version so you can keep this recording.</p>':''}
+  <button>Save script</button></form><script defer src="/editor-tools.js"></script></section>
+  ${revisions}
   ${audio}
   ${!spot.client && clients.length ? `<section><details><summary>Attach this spec spot to a client</summary><form method="post" action="/spots/${spot.id}/attach">
   <label>Client<select name="client">${clients.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></label>

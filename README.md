@@ -145,12 +145,18 @@ On Render, select the Blueprint file `saas/render.yaml` on `main`. The pilot use
 
 For other hosts, start this entry point as its own Node 24 service with `npm run saas`. Set `RADIO_SAAS_URL` to its public HTTPS origin, and `RADIO_SAAS_DATA_DIR` to a directory on a persistent disk. Create invitations using that same service and disk. An optional `OPENAI_API_KEY` enables the existing commercial script writer. Each organization gets ten sets of scripts per UTC day during the pilot. Each request writes three styles. A failed generation counts toward that allowance. Manual scripts work without a provider.
 
+### Working with past commercials
+
+The station opens to its spot library. Resume the last updated commercial, search by spot or client, filter by review status, or listen to a take in the list. **Clients** opens saved profiles with their commercials, contact details and reusable brief notes. Renaming a client keeps its spots attached.
+
+Use **Start a new version** to reuse a brief and script for a fresh recording. Editing a draft updates it in place. Editing a recorded commercial’s script, title or brief creates a linked draft and preserves the original audio. The script editor shows a live word count and an estimated read time.
+
 ### Recording and client review
 
 After saving a script, record using the device microphone or upload an uncompressed PCM WAV. Microphone capture works on HTTPS or localhost and stops after 90 seconds. Click **Save microphone take** to use the recording. Uploads and renders are limited to 12 MiB per take and 128 MiB of current audio per station.
 
 For optional AI narration, configure `ELEVENLABS_API_KEY` and set `RADIO_SAAS_VOICE_ID` to a licensed stock voice approved for all pilot accounts. **Create AI voiceover** uses the saved script and the existing pronunciation pass. The pilot allows ten AI recording attempts per station per UTC day, including provider failures. Generated voiceovers are MP3s.
 
-Listen to the take and choose **Create review link**. Copy the link into your message to the client. Anyone holding the link can listen and submit one approval or change request. Approval enables downloading the reviewed file in its original format. Links expire in seven days. Closing the link, replacing the take, or editing the script closes access to that review and its download.
+Listen to the take and choose **Create review link**. Copy the link into your message to the client. Anyone holding the link can listen and submit one approval or change request. Approval enables downloading the reviewed file in its original format. Links expire in seven days. Close the link to revoke access. From the editor, changing the words of a recorded spot creates a new version. To record another take of a shared commercial, use **Record a new version**. The earlier review and download remain available under their original approval and expiry rules.
 
 The pilot covers station recording and client delivery. Customer recording invitations for voice cloning, broadcast mastering, multi-user teams, password recovery and subscriptions are future integrations.
