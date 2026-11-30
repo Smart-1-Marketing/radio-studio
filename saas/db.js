@@ -38,6 +38,23 @@ export function openDatabase(root) {
       version INTEGER NOT NULL DEFAULT 1,
       FOREIGN KEY(station, client) REFERENCES clients(station, id)
     );
+    CREATE TABLE IF NOT EXISTS takes(
+      spot INTEGER PRIMARY KEY REFERENCES spots(id), id TEXT UNIQUE NOT NULL, version INTEGER NOT NULL,
+      mime TEXT NOT NULL, audio BLOB NOT NULL, review TEXT UNIQUE, expires INTEGER,
+      decision TEXT, note TEXT
+    );
+    CREATE TABLE IF NOT EXISTS render_jobs(
+      spot INTEGER PRIMARY KEY REFERENCES spots(id), claim TEXT NOT NULL, expires INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS render_usage(
+      station INTEGER NOT NULL REFERENCES stations(id), day TEXT NOT NULL, count INTEGER NOT NULL,
+      PRIMARY KEY(station, day)
+    );
+    CREATE TRIGGER IF NOT EXISTS retire_recording AFTER UPDATE OF version ON spots
+      WHEN OLD.version != NEW.version BEGIN
+        DELETE FROM takes WHERE spot=NEW.id;
+        DELETE FROM render_jobs WHERE spot=NEW.id;
+      END;
   `);
   return db;
 }
@@ -46,4 +63,10 @@ export function issueInvite(db) {
   const code = token();
   db.prepare('INSERT INTO invites VALUES (?,?)').run(digest(code), Date.now() + 7 * 86400000);
   return code;
+}
+
+export function transaction(db, change) {
+  db.exec('BEGIN IMMEDIATE');
+  try { const result = change(); db.exec('COMMIT'); return result; }
+  catch (e) { db.exec('ROLLBACK'); throw e; }
 }

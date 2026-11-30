@@ -31,7 +31,7 @@ export function dashboard(station, clients, spots) {
     <section><details><summary>Clients (${clients.length})</summary><ul>${clients.map(c => `<li>${esc(c.name)}</li>`).join('')}</ul>
     <form action="/clients" method="post">${field('Client name','name','text','maxlength="120"')}<button>Add client</button></form></details></section>`, station);
 }
-export function editor(station, spot, options, canWrite, clients) {
+export function editor(station, spot, options, canWrite, clients, audio = '') {
   return page(spot.title, `<p><a href="/">Back to workspace</a></p><section><h2>Brief</h2>
   <p class="copy">${esc(spot.brief)}</p></section>
   ${options.length ? '<section><h2>Choose a script</h2>' + options.map(o => `<article><h3>${esc(o.label)}</h3><p class="copy">${esc(o.script)}</p>
@@ -44,6 +44,7 @@ export function editor(station, spot, options, canWrite, clients) {
   <input type="hidden" name="version" value="${spot.version}">
   <label>Words to record<textarea rows="8" maxlength="8000" name="script">${esc(spot.script)}</textarea></label>
   <button>Save script</button></form></section>
+  ${audio}
   ${!spot.client && clients.length ? `<section><details><summary>Attach this spec spot to a client</summary><form method="post" action="/spots/${spot.id}/attach">
   <label>Client<select name="client">${clients.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></label>
   <button>Attach spot</button></form></details></section>` : ''}`, station);
