@@ -77,16 +77,3 @@ record.onclick = async () => {
     status.textContent='Microphone unavailable. Allow microphone access or upload a WAV.';
   }
 };
-
-const copyLink = document.querySelector('#copy-link');
-if (copyLink) copyLink.onclick = async () => {
-  const link = document.querySelector('#review-link');
-  const message = document.querySelector('#copy-status');
-  try {
-    await navigator.clipboard.writeText(link.value);
-    message.textContent = ' Link copied.';
-  } catch {
-    link.select();
-    message.textContent = ' Select Copy to copy this link.';
-  }
-};

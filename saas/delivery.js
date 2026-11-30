@@ -1,6 +1,7 @@
 import express from 'express';
 import { readFileSync } from 'node:fs';
 import { esc, page } from './views.js';
+import { versionFields } from './revisions.js';
 import { transaction, token } from './db.js';
 
 const limit = 12 * 1024 * 1024;
@@ -46,12 +47,13 @@ export function audioPanel(db,spot,origin,canRender) {
   const link = shared ? esc(origin+'/review/'+take.review) : '';
   return `<section><h2>Audio</h2>
     ${take ? `<audio controls preload="metadata" src="${path}/audio"></audio>` : ''}
-    ${canRender ? `<form method="post" action="${path}/render">${current}<button>${take?'Replace with AI voice':'Create AI voiceover'}</button></form>` : ''}
+    ${shared ? `<form method="post" action="${path}/versions">${versionFields(spot)}
+      <button>Record a new version</button></form>` : `    ${canRender ? `<form method="post" action="${path}/render">${current}<button>${take?'Replace with AI voice':'Create AI voiceover'}</button></form>` : ''}
     <form id="upload" action="${path}/audio">${current}
     <label>Upload a PCM WAV (up to 12 MiB)<input type="file" accept=".wav,audio/wav" required></label>
     <button>Save uploaded take</button></form>
     <button type="button" id="record">Record with microphone</button><p id="record-status" role="status"></p>
-    <script defer src="/record.js"></script></section>
+    <script defer src="/record.js"></script>`}</section>
     ${take ? `<section><h2>Client review</h2>${shared ? `
       <p>${take.decision==='approved'?'Approved for download':take.decision==='changes'?'Changes requested':'Awaiting client review'}</p>
       ${take.note?`<p class="copy">${esc(take.note)}</p>`:''}
