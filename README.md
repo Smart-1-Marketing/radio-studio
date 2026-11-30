@@ -141,7 +141,9 @@ Use Node 24 LTS for this separate SaaS entry point. It uses Node's SQLite driver
 
 Run `npm install`, then `npm run saas`. Open http://localhost:3100/join. In a second terminal in the same checkout, run `npm run --silent saas:invite` and paste the resulting code into the signup form. Invitations expire in seven days. Run `npm run test:saas` for the workspace and audio delivery tests.
 
-For a hosted pilot, start this entry point as its own Node 24 service with `npm run saas`. Set `RADIO_SAAS_URL` to its public HTTPS origin, and `RADIO_SAAS_DATA_DIR` to a directory on a persistent disk. Create invitations using that same service and disk. An optional `OPENAI_API_KEY` enables the existing commercial script writer. Each organization gets ten sets of scripts per UTC day during the pilot. Each request writes three styles. A failed generation counts toward that allowance. Manual scripts work without a provider.
+On Render, select the Blueprint file `saas/render.yaml` on `main`. The pilot uses the assigned HTTPS URL for signup, form submissions and review links. Set `RADIO_SAAS_URL` to override it for a custom domain.
+
+For other hosts, start this entry point as its own Node 24 service with `npm run saas`. Set `RADIO_SAAS_URL` to its public HTTPS origin, and `RADIO_SAAS_DATA_DIR` to a directory on a persistent disk. Create invitations using that same service and disk. An optional `OPENAI_API_KEY` enables the existing commercial script writer. Each organization gets ten sets of scripts per UTC day during the pilot. Each request writes three styles. A failed generation counts toward that allowance. Manual scripts work without a provider.
 
 ### Recording and client review
 

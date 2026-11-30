@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: smart1-radio-workspaces
+    runtime: node
+    plan: starter
+    branch: main
+    buildCommand: npm install --omit=dev --ignore-scripts && npm run test:saas
+    startCommand: npm run saas
+    healthCheckPath: /healthz
+    disk:
+      name: station-workspaces
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: 24.19.0
+      - key: RADIO_SAAS_DATA_DIR
+        value: /var/data/workspaces
