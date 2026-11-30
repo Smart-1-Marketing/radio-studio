@@ -1,0 +1,16 @@
+import 'dotenv/config';
+import { openDatabase, issueInvite } from './db.js';
+import { createApp } from './app.js';
+
+const db = openDatabase(process.env.RADIO_SAAS_DATA_DIR || './data/workspaces');
+if (process.argv[2] === 'invite') {
+  console.log(issueInvite(db));
+  db.close();
+} else {
+  const port = Number(process.env.PORT || 3100);
+  const url = new URL(process.env.RADIO_SAAS_URL || 'http://localhost:' + port);
+  if (url.protocol !== 'https:' && !['localhost','127.0.0.1','[::1]'].includes(url.hostname))
+    throw new Error('Set RADIO_SAAS_URL to the public HTTPS origin.');
+  const writeScripts = process.env.OPENAI_API_KEY ? (await import('../src/services/openai.js')).writeScripts : null;
+  createApp({db,origin:url.origin,writeScripts}).listen(port, () => console.log('Radio Studio workspace at ' + url.origin));
+}
