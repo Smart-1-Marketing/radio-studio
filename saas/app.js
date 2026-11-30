@@ -1,7 +1,7 @@
 import express from 'express';
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
-import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 import { digest, token } from './db.js';
 import { access, dashboard, editor, page, esc } from './views.js';
 import { toneById } from '../src/catalog.js';
@@ -10,7 +10,7 @@ const derive = promisify(scrypt);
 const day = 86400000;
 const cookie = 'radio_station_session';
 const cookieOpts = { httpOnly: true, sameSite: 'lax', path: '/' };
-const css = fileURLToPath(new URL('./studio.css', import.meta.url));
+const css = readFileSync(new URL('./studio.css', import.meta.url), 'utf8');
 function reject(status, message) { throw Object.assign(new Error(message), { status }); }
 function value(body, key, limit, optional = false) {
   const v = typeof body?.[key] === 'string' ? body[key].trim() : '';
@@ -36,7 +36,7 @@ export function createApp({ db, origin, writeScripts }) {
     next();
   });
   app.use(express.urlencoded({ extended:false, limit:'64kb', parameterLimit:16 }));
-  app.get('/studio.css', (req, res) => res.sendFile(css));
+  app.get('/studio.css', (req, res) => res.type('css').send(css));
   app.get('/healthz', (req, res) => res.json({ ok: db.prepare('SELECT 1 AS ok').get().ok === 1 }));
   app.get('/join', (req, res) => res.send(access(true)));
   app.get('/login', (req, res) => res.send(access(false)));
@@ -54,7 +54,10 @@ export function createApp({ db, origin, writeScripts }) {
     const name = value(req.body,'name',120);
     const email = value(req.body,'email',254).toLowerCase();
     const password = req.body.password;
-    if (!/^\S+@\S+\.\S+$/.test(email) || typeof password !== 'string' || password.length < 12 || password.length > 256)
+    const [local, domain, extra] = email.split('@');
+    const validEmail = local && domain && extra === undefined && !/\s/.test(email)
+      && domain.includes('.') && domain.split('.').every(Boolean);
+    if (!validEmail || typeof password !== 'string' || password.length < 12 || password.length > 256)
       reject(400,'Enter a valid email and a password of 12 to 256 characters.');
     const salt = randomBytes(16).toString('hex');
     const verifier = (await derive(password,salt,64)).toString('hex');
