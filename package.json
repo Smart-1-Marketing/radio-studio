@@ -12,7 +12,7 @@
     "dev": "node --watch src/server.js",
     "saas": "node saas/server.js",
     "saas:invite": "node saas/server.js invite",
-    "test:saas": "node --test saas/workspace.test.js"
+    "test:saas": "node --test saas/*.test.js"
   },
   "dependencies": {
     "cloudinary": "^2.5.1",

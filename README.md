@@ -139,8 +139,16 @@ Three things deliberately run while the client is doing something else:
 
 Use Node 24 LTS for this separate SaaS entry point. It uses Node's SQLite driver and a dedicated workspace database. Each single-use invitation creates one organization with an owner login. The owner can add clients, start an unassigned spec or a client draft, compare three AI-written 30-second scripts, and save a chosen or custom script.
 
-Run `npm install`, then `npm run saas`. Open http://localhost:3100/join. In a second terminal in the same checkout, run `npm run --silent saas:invite` and paste the resulting code into the signup form. Invitations expire in seven days. Run `npm run test:saas` for the two-station acceptance test.
+Run `npm install`, then `npm run saas`. Open http://localhost:3100/join. In a second terminal in the same checkout, run `npm run --silent saas:invite` and paste the resulting code into the signup form. Invitations expire in seven days. Run `npm run test:saas` for the workspace and audio delivery tests.
 
 For a hosted pilot, start this entry point as its own Node 24 service with `npm run saas`. Set `RADIO_SAAS_URL` to its public HTTPS origin, and `RADIO_SAAS_DATA_DIR` to a directory on a persistent disk. Create invitations using that same service and disk. An optional `OPENAI_API_KEY` enables the existing commercial script writer. Each organization gets ten sets of scripts per UTC day during the pilot. Each request writes three styles. A failed generation counts toward that allowance. Manual scripts work without a provider.
 
-The pilot covers onboarding through saved scripts. Audio production, phone recording, revision-bound client approvals, downloads, staff invitations, password recovery and subscriptions are subsequent integrations. The original studio retains its existing entry point.
+### Recording and client review
+
+After saving a script, record using the device microphone or upload an uncompressed PCM WAV. Microphone capture works on HTTPS or localhost and stops after 90 seconds. Click **Save microphone take** to use the recording. Uploads and renders are limited to 12 MiB per take and 128 MiB of current audio per station.
+
+For optional AI narration, configure `ELEVENLABS_API_KEY` and set `RADIO_SAAS_VOICE_ID` to a licensed stock voice approved for all pilot accounts. **Create AI voiceover** uses the saved script and the existing pronunciation pass. The pilot allows ten AI recording attempts per station per UTC day, including provider failures. Generated voiceovers are MP3s.
+
+Listen to the take and choose **Create review link**. Copy the link into your message to the client. Anyone holding the link can listen and submit one approval or change request. Approval enables downloading the reviewed file in its original format. Links expire in seven days. Closing the link, replacing the take, or editing the script closes access to that review and its download.
+
+The pilot covers station recording and client delivery. Customer recording invitations for voice cloning, broadcast mastering, multi-user teams, password recovery and subscriptions are future integrations.

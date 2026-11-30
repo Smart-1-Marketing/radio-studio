@@ -2,8 +2,9 @@ import express from 'express';
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { readFileSync } from 'node:fs';
-import { digest, token } from './db.js';
+import { digest, token, transaction } from './db.js';
 import { access, dashboard, editor, page, esc } from './views.js';
+import { publicReviews, stationAudio, audioPanel } from './delivery.js';
 import { toneById } from '../src/catalog.js';
 
 const derive = promisify(scrypt);
@@ -17,13 +18,7 @@ function value(body, key, limit, optional = false) {
   if ((!v && !optional) || v.length > limit) reject(400, 'Check the form fields and try again.');
   return v;
 }
-function transaction(db, change) {
-  db.exec('BEGIN IMMEDIATE');
-  try { const result = change(); db.exec('COMMIT'); return result; }
-  catch (e) { db.exec('ROLLBACK'); throw e; }
-}
-
-export function createApp({ db, origin, writeScripts }) {
+export function createApp({ db, origin, writeScripts, renderVoice }) {
   const app = express();
   const secure = new URL(origin).protocol === 'https:';
   const attempts = new Map();
@@ -31,13 +26,14 @@ export function createApp({ db, origin, writeScripts }) {
   app.use((req, res, next) => {
     res.set({'Cache-Control':'no-store','Referrer-Policy':'same-origin',
       'X-Content-Type-Options':'nosniff',
-      'Content-Security-Policy':"default-src 'none'; style-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"});
+      'Content-Security-Policy':"default-src 'none'; style-src 'self'; media-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"});
     if (req.method === 'POST' && req.headers.origin !== origin) return res.sendStatus(403);
     next();
   });
   app.use(express.urlencoded({ extended:false, limit:'64kb', parameterLimit:16 }));
   app.get('/studio.css', (req, res) => res.type('css').send(css));
   app.get('/healthz', (req, res) => res.json({ ok: db.prepare('SELECT 1 AS ok').get().ok === 1 }));
+  publicReviews(app, db);
   app.get('/join', (req, res) => res.send(access(true)));
   app.get('/login', (req, res) => res.send(access(false)));
 
@@ -115,10 +111,11 @@ export function createApp({ db, origin, writeScripts }) {
     if (!req.spot) return res.sendStatus(404);
     next();
   });
+  stationAudio(app, db, renderVoice);
   app.get('/spots/:id',(req,res) => {
     const options = db.prepare('SELECT options FROM writing_jobs WHERE spot=?').get(req.spot.id)?.options;
     const clients = db.prepare('SELECT id,name FROM clients WHERE station=? ORDER BY name COLLATE NOCASE').all(req.station.id);
-    res.send(editor(req.station,req.spot,JSON.parse(options || '[]'),Boolean(writeScripts),clients));
+    res.send(editor(req.station,req.spot,JSON.parse(options || '[]'),Boolean(writeScripts),clients,audioPanel(db,req.spot,origin,Boolean(renderVoice))));
   });
   app.post('/spots/:id/attach',(req,res) => {
     const client = value(req.body,'client',32);
@@ -130,7 +127,9 @@ export function createApp({ db, origin, writeScripts }) {
     res.redirect(303,'/spots/'+req.spot.id);
   });
   app.post('/spots/:id/script',(req,res) => {
-    const result = db.prepare('UPDATE spots SET script=?,version=version+1 WHERE station=? AND id=? AND version=?').run(value(req.body,'script',8000,true),req.station.id,req.spot.id,value(req.body,'version',20));
+    const script = value(req.body,'script',8000,true);
+    const result = db.prepare('UPDATE spots SET script=?,version=version+(script!=?) WHERE station=? AND id=? AND version=?')
+      .run(script,script,req.station.id,req.spot.id,value(req.body,'version',20));
     if (!result.changes) reject(409,'This script changed in another tab. Reopen the spot before saving.');
     res.redirect(303,'/spots/'+req.spot.id);
   });

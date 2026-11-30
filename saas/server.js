@@ -12,5 +12,11 @@ if (process.argv[2] === 'invite') {
   if (url.protocol !== 'https:' && !['localhost','127.0.0.1','[::1]'].includes(url.hostname))
     throw new Error('Set RADIO_SAAS_URL to the public HTTPS origin.');
   const writeScripts = process.env.OPENAI_API_KEY ? (await import('../src/services/openai.js')).writeScripts : null;
-  createApp({db,origin:url.origin,writeScripts}).listen(port, () => console.log('Radio Studio workspace at ' + url.origin));
+  let renderVoice;
+  if (process.env.ELEVENLABS_API_KEY && process.env.RADIO_SAAS_VOICE_ID) {
+    const { renderAudio } = await import('../src/services/elevenlabs.js');
+    const { normalizeForSpeech } = await import('../src/services/speech.js');
+    renderVoice = script => renderAudio({voiceId:process.env.RADIO_SAAS_VOICE_ID, script:normalizeForSpeech(script).spoken});
+  }
+  createApp({db,origin:url.origin,writeScripts,renderVoice}).listen(port, () => console.log('Radio Studio workspace at ' + url.origin));
 }
