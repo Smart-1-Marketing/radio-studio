@@ -85,8 +85,8 @@ export function publicReviews(app,db) {
     return row;
   }
   app.get('/review/:key',(req,res) => {
-    const row = lookup(req.params.key,'title,script,decision,note');
-    const path = '/review/'+req.params.key;
+    const row = lookup(req.params.key,'review,title,script,decision,note');
+    const path = '/review/'+encodeURIComponent(row.review);
     res.set('X-Robots-Tag','noindex, nofollow').send(page(row.title,`<section><h2>Listen to your commercial</h2>
       <audio controls preload="metadata" src="${path}/audio"></audio><details><summary>Read script</summary><p class="copy">${esc(row.script)}</p></details></section>
       <section>${row.decision==='approved'?`<h2>Approved</h2><a href="${path}/download">Download approved audio</a>`
