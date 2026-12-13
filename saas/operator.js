@@ -69,8 +69,9 @@ function dashboard(db,station,result) {
     <section><div class="section-heading"><h2>Workspace usage</h2><span class="counter">${accounts.length}</span></div>
       <p>Today’s totals include extra credits used. The daily allowance of ${dailyLimit} per AI tool refreshes at midnight UTC.</p>
       <ul class="client-list">${accounts.map(s => {
-        const {writing,render,audioBytes,trialEnds,people,clients,spots,recordings} = totals.get(s.id);
-        const plan = trialEnds === null ? 'Active' : (expired(trialEnds) ? 'Trial ended ' : 'Trial ends ')+new Date(trialEnds).toUTCString();
+        const {writing,render,audioBytes,trialEnds,people,clients,spots,recordings,subscription} = totals.get(s.id);
+        const plan = subscription ? 'Subscription · '+esc(subscription.status)+(subscription.periodEnd?' · Period ends '+new Date(subscription.periodEnd).toUTCString():'')
+          : trialEnds === null ? 'Active' : (expired(trialEnds) ? 'Trial ended ' : 'Trial ends ')+new Date(trialEnds).toUTCString();
         return `<li>${workspace(s)}<small>#${s.id} · ${plan}</small>
           <small>Team size · ${people} · Clients · ${clients} · Spots and versions · ${spots} · Recordings · ${recordings}</small>
           <small>Script batches · ${writing.used} today · ${writing.extra} extra left</small>

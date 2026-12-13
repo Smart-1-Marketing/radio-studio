@@ -147,7 +147,7 @@ For other hosts, start this entry point as its own Node 24 service with `npm run
 
 ### Trial, team and account recovery
 
-New workspaces start a 15-day trial on registration. Existing pilot workspaces keep their access. After expiry, people can log in to view their clients, scripts and history, listen to and download their recordings, close shared links, manage security and remove team access. Editing, generating, recording, sharing new reviews and adding people pause. Open client links keep their own deadlines. A request for full access in **Usage** stays pending until a studio operator approves it. Activation restores production and removes the trial deadline.
+New workspaces start a 15-day trial on registration. Existing pilot workspaces keep their access. After expiry, people can log in to view their clients, scripts and history, listen to and download their recordings, close shared links, manage security and remove team access. Editing, generating, recording, sharing new reviews and adding people pause. Open client links keep their own deadlines. With Stripe off, a request for full access in **Usage** stays pending until a studio operator approves it. Activation restores production and removes the trial deadline.
 
 In **Team**, the owner creates a single-use link tied to an email address and shares it privately with that person. Each link expires in seven days. The recipient enters the invited email and sets a personal password. The link and email do not verify mailbox ownership. Each email can belong to one workspace. Everyone can work on the same clients and commercials. Only the owner can invite, revoke invites, remove members and request allowance changes. Removing a member ends their sessions immediately. Give clients a review link for approval.
 
@@ -157,7 +157,7 @@ If the owner has no other recovery option, service support must verify their ide
 
 ### Usage and studio administration
 
-**Usage** shows workspace totals, daily AI attempts, 30-day totals and current audio storage. Ten script batches and ten AI voice attempts refresh separately at midnight UTC across the entire workspace. A cached response costs no allowance. When a tool runs out, that tool pauses and manual production remains available during the trial or while active. The 128 MiB audio limit is separate and does not refresh. While a provider is connected, the owner can request five extra attempts for it at any time. Each approved pack draws down after the daily allowance and its unused balance rolls over. The app collects no payments and sends no request notifications.
+**Usage** shows workspace totals, daily AI attempts, 30-day totals and current audio storage. Ten script batches and ten AI voice attempts refresh separately at midnight UTC across the entire workspace. A cached response costs no allowance. When a tool runs out, that tool pauses and manual production remains available during the trial or while active. The 128 MiB audio limit is separate and does not refresh. While a provider is connected, the owner can request five extra attempts for it at any time. Each approved pack draws down after the daily allowance and its unused balance rolls over. Manual requests collect no payments and send no notifications.
 
 To enable the first studio operator, use the actual workspace service shell and its persistent disk. Start with an ordinary owner account. Confirm the identity of this trusted owner independently, then use their workspace number and owner email from **Usage**. No workspace has admin access by default. A grant signs the owner out of existing sessions.
 
@@ -166,6 +166,14 @@ npm run saas:operator -- grant WORKSPACE_ID OWNER_EMAIL
 ```
 
 Sign in again and open **Usage → Manage workspaces**. Check the pending queue to activate accounts and approve extra credits. Studio admin also shows usage summaries and owner contact information, and can create new workspace trial invitations. It does not show client or commercial content. To remove operator access, run `npm run saas:operator -- revoke WORKSPACE_ID OWNER_EMAIL` in the same shell.
+
+### Optional Stripe billing
+
+**Billing** is visible to workspace owners. With Stripe off, the pilot uses the existing manual approval queue. With Stripe enabled, owners can subscribe to one monthly workspace plan, buy packs of five extra attempts per connected AI tool and manage payment details or cancellation through the Stripe customer portal. A workspace with permanent access keeps it and can purchase extra credits without subscribing.
+
+The trial never charges a card. Explicit subscription checkout starts billing immediately, even during the trial. Paid access uses the same shared daily limits and storage. Cancellation scheduled for period end preserves access until then. If a payment fails or a subscription ends, any unexpired original trial remains available. Read access, downloads, recovery and Billing remain available after expiration.
+
+See [Stripe setup and payment verification](saas/BILLING.md) before enabling payments. The app has no built-in prices.
 
 ### Working with past commercials
 
@@ -181,4 +189,4 @@ For optional AI narration, configure `ELEVENLABS_API_KEY` and set `RADIO_SAAS_VO
 
 Listen to the take and choose **Create review link**. Copy the link into your message to the client. Anyone holding the link can listen and submit one approval or change request. Approval enables downloading the reviewed file in its original format. Links expire in seven days. Close the link to revoke access. From the editor, changing the words of a recorded spot creates a new version. To record another take of a shared commercial, use **Record a new version**. The earlier review and download remain available under their original approval and expiry rules.
 
-The pilot covers station recording and client delivery. Customer recording invitations for voice cloning, broadcast mastering and paid subscriptions are future integrations.
+The pilot covers station recording and client delivery. Customer recording invitations for voice cloning and broadcast mastering are future integrations.
