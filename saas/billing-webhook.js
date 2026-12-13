@@ -1,4 +1,5 @@
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import { transaction } from './db.js';
 import { grantCredits } from './plans.js';
 import { subscriptionFor } from './billing-store.js';
@@ -114,7 +115,13 @@ export function registerWebhook(app,db,billing) {
     try { return await operation; }
     finally { if (customers.get(key)===operation) customers.delete(key); }
   }
-  app.post('/billing/webhook',express.raw({type:'application/json',limit:'1mb',inflate:false}),async (req,res) => {
+  // The pilot has one instance behind a reverse proxy. Bound invalid requests
+  // before buffering their bodies without trusting client-supplied IP headers.
+  const limit = rateLimit({
+    windowMs:60000, limit:120, keyGenerator:()=> 'stripe-webhook',
+    skipSuccessfulRequests:true, standardHeaders:'draft-7', legacyHeaders:false
+  });
+  app.post('/billing/webhook',limit,express.raw({type:'application/json',limit:'1mb',inflate:false}),async (req,res) => {
     if (!billing) return res.sendStatus(503);
     let event;
     try {

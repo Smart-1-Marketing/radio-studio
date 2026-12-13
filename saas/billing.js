@@ -1,3 +1,4 @@
+import { rateLimit } from 'express-rate-limit';
 import { billingPage } from './billing-view.js';
 import { isExpired, trialEnds, usageSnapshot } from './plans.js';
 import { attachSession, billingCustomer, canSubscribe, checkMode, reserveOrder, subscriptionFor } from './billing-store.js';
@@ -50,6 +51,8 @@ async function checkout(db,origin,station,order,billing) {
 export function registerBilling(app,{db,origin,billing,writing,render,asyncRoute,refreshPayments}) {
   if (billing) checkMode(db,billing.live);
   const processing = new Set();
+  const limit = rateLimit({windowMs:60000,limit:30,keyGenerator:req=>String(req.station.id),
+    standardHeaders:'draft-7',legacyHeaders:false});
   const owner = (req,res,next) => {
     if (req.station.role!=='owner') fail(403,'Only the workspace owner can manage billing.');
     next();
@@ -73,7 +76,7 @@ export function registerBilling(app,{db,origin,billing,writing,render,asyncRoute
       returned:billing ? req.query.returned : undefined
     }));
   });
-  app.post('/billing/checkout',owner,requireStripe,asyncRoute(async (req,res) => {
+  app.post('/billing/checkout',owner,requireStripe,limit,asyncRoute(async (req,res) => {
     const {station} = req;
     if (!billing.prices) fail(503,'Checkout is temporarily unavailable. Try again in a minute.');
     const kind = req.body?.kind;
@@ -101,7 +104,7 @@ export function registerBilling(app,{db,origin,billing,writing,render,asyncRoute
       fail(502,'Stripe checkout is unavailable. Return to Billing to try again.');
     } finally { processing.delete(station.id); }
   }));
-  app.post('/billing/refresh',owner,requireStripe,asyncRoute(async (req,res) => {
+  app.post('/billing/refresh',owner,requireStripe,limit,asyncRoute(async (req,res) => {
     const id = req.station.id;
     const customer = billingCustomer(db,id)?.customer;
     if (!customer) fail(409,'No billing account yet.');
@@ -113,7 +116,7 @@ export function registerBilling(app,{db,origin,billing,writing,render,asyncRoute
     } catch { fail(502,'Unable to confirm payment with Stripe. Please check again shortly.'); }
     finally { processing.delete(id); }
   }));
-  app.post('/billing/portal',owner,requireStripe,asyncRoute(async (req,res) => {
+  app.post('/billing/portal',owner,requireStripe,limit,asyncRoute(async (req,res) => {
     const customer = billingCustomer(db,req.station.id)?.customer;
     if (!customer) fail(409,'No billing account yet.');
     try {

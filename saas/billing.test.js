@@ -232,3 +232,15 @@ test('a rejected price does not lock the owner into retrying a failed order',asy
   assert.equal((await checkout('writing')).status,303);
   assert.equal(orders[0].data.line_items[0].price,'price_updated');
 });
+
+test('invalid webhook requests are throttled separately from signed-in billing controls',async t=>{
+  const {base,checkout,hooks} = await studio(t);
+  const send = () => fetch(base+'/billing/webhook',{method:'POST',body:'{}',
+    headers:{'Content-Type':'application/json','stripe-signature':'invalid'}});
+  for (let i=0; i<120; i++) assert.equal((await send()).status,400);
+  const blocked = await send();
+  assert.equal(blocked.status,429);
+  assert.ok(blocked.headers.get('retry-after'));
+  assert.equal(hooks.length,120);
+  assert.equal((await checkout('subscription')).status,303);
+});
