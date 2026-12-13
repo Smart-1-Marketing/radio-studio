@@ -133,3 +133,41 @@ audio { width: 100%; display: block; margin: .75rem 0; }
   .wordmark { gap: .4rem; }
   .cassette { width: 91%; margin-left: 0; }
 }
+.account-status { display: flex; align-items: center; gap: .65rem 1rem; flex-wrap: wrap; font-size: .87rem; margin-bottom: 1.5rem; }
+.trial-chip,.trial-ended { padding: .42rem .8rem; background: #fce4c9; font-weight: 680; color: #743817; border-radius: 1rem; }
+.trial-chip { text-decoration: none; }
+.trial-chip:hover { text-decoration: underline; }
+.backup-link { margin-left: auto; }
+.trial-ended { border-radius: .65rem; }
+.plan-info { background: var(--ink); border: 0; color: var(--paper); }
+.plan-info button { color: var(--ink); background: #ffa263; }
+.plan-info button:hover { background: #ffb984; }
+.usage-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1rem; margin: 1.5rem 0; }
+.usage-panel { padding: 1rem; border-radius: .8rem; background: #e8f2ef; }
+.usage-panel + .usage-panel { background: #f1edf8; }
+.usage-number { font-weight: 800; font-size: 2rem; margin-bottom: 0; }
+.usage-number span { font-size: .9rem; font-weight: 550; }
+progress { display: block; accent-color: #247863; width: 100%; height: 1rem; }
+.usage-panel + .usage-panel progress { accent-color: #674e90; }
+.quota-warning { color: #85300c; font-weight: 680; }
+.usage-panel p:last-child { margin-bottom: 0; }
+.track,.client-list small,code { overflow-wrap: anywhere; }
+@media (max-width: 860px) {
+  .mast-inner { display: flex; flex-wrap: wrap; gap: .6rem; }
+  .mast nav { flex: 1 0 100%; order: 3; justify-content: space-between; gap: .45rem; flex-wrap: wrap; }
+  .mast nav a { padding-block: .35rem; }
+}
+@media (max-width: 620px) {
+  .usage-grid { grid-template-columns: minmax(0,1fr); }
+  .backup-link { margin-left: 0; }
+  .library-row:has(details form) { align-items: stretch; flex-direction: column; }
+  .library-row:has(details form) .track { flex: 1; }
+}
+.studio-counts { display: grid; grid-template-columns: repeat(4,1fr); gap: .75rem; }
+.studio-counts div { background: var(--paper); border: 1px solid var(--line); border-radius: .8rem; padding: .8rem 1rem; }
+.studio-counts dt { font-size: .83rem; font-weight: 650; color: var(--muted); }
+.studio-counts dd { font-size: 1.65rem; font-weight: 800; margin: .15rem 0 0; }
+section .library-row > details { margin-top: 0; }
+@media (max-width: 710px) {
+  .studio-counts { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}

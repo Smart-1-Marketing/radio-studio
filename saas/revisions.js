@@ -25,13 +25,14 @@ function family(db, spot) {
   `).all(spot.station, origin, origin);
 }
 
-export function revisionPanel(db, spot) {
+export function revisionPanel(db, spot, expired = false) {
   const related = family(db, spot);
-  const recorded = Boolean(db.prepare('SELECT 1 FROM takes WHERE spot=?').get(spot.id));
   const versionList = related.length > 1 ? `<details><summary>Commercial versions (${related.length})</summary>
     <ol>${related.map(row => `<li>${row.id === spot.id
       ? `<strong aria-current="page">Version ${row.edition} · ${esc(row.title)}</strong>`
       : `<a href="/spots/${row.id}">Version ${row.edition} · ${esc(row.title)}</a>`}</li>`).join('')}</ol></details>` : '';
+  if (expired) return versionList ? `<section class="spot-versions">${versionList}</section>` : '';
+  const recorded = Boolean(db.prepare('SELECT 1 FROM takes WHERE spot=?').get(spot.id));
   return `<section class="spot-versions">
     <h2>Versions &amp; details</h2>${versionList}
     <form action="/spots/${spot.id}/versions" method="post">${versionFields(spot)}

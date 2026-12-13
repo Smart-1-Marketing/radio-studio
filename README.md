@@ -145,6 +145,28 @@ On Render, select the Blueprint file `saas/render.yaml` on `main`. The pilot use
 
 For other hosts, start this entry point as its own Node 24 service with `npm run saas`. Set `RADIO_SAAS_URL` to its public HTTPS origin, and `RADIO_SAAS_DATA_DIR` to a directory on a persistent disk. Create invitations using that same service and disk. An optional `OPENAI_API_KEY` enables the existing commercial script writer. Each organization gets ten sets of scripts per UTC day during the pilot. Each request writes three styles. A failed generation counts toward that allowance. Manual scripts work without a provider.
 
+### Trial, team and account recovery
+
+New workspaces start a 15-day trial on registration. Existing pilot workspaces keep their access. After expiry, people can log in to view their clients, scripts and history, listen to and download their recordings, close shared links, manage security and remove team access. Editing, generating, recording, sharing new reviews and adding people pause. Open client links keep their own deadlines. A request for full access in **Usage** stays pending until a studio operator approves it. Activation restores production and removes the trial deadline.
+
+In **Team**, the owner creates a single-use link tied to an email address and shares it privately with that person. Each link expires in seven days. The recipient enters the invited email and sets a personal password. The link and email do not verify mailbox ownership. Each email can belong to one workspace. Everyone can work on the same clients and commercials. Only the owner can invite, revoke invites, remove members and request allowance changes. Removing a member ends their sessions immediately. Give clients a review link for approval.
+
+In **Security**, create a single-use backup code and save it in a password manager. **Forgot password?** accepts that code. An owner who confirms their own password can also issue a teammate a 15-minute code from **Team → Manage access → Reset password**. Verify the person's identity before sharing a code. Resetting the password invalidates all of that user's sessions and old recovery codes. To enable optional email codes, configure `RESEND_API_KEY` and `RADIO_RESET_FROM` with a verified Resend sender. Invite links are shared manually even when recovery email is enabled.
+
+If the owner has no other recovery option, service support must verify their identity independently. In the workspace service shell, use `npm run --silent saas:recover-owner -- WORKSPACE_ID OWNER_EMAIL` to issue a single-use 15-minute code. Share it only with that verified owner. It never sets or discloses a password.
+
+### Usage and studio administration
+
+**Usage** shows workspace totals, daily AI attempts, 30-day totals and current audio storage. Ten script batches and ten AI voice attempts refresh separately at midnight UTC across the entire workspace. A cached response costs no allowance. When a tool runs out, that tool pauses and manual production remains available during the trial or while active. The 128 MiB audio limit is separate and does not refresh. While a provider is connected, the owner can request five extra attempts for it at any time. Each approved pack draws down after the daily allowance and its unused balance rolls over. The app collects no payments and sends no request notifications.
+
+To enable the first studio operator, use the actual workspace service shell and its persistent disk. Start with an ordinary owner account. Confirm the identity of this trusted owner independently, then use their workspace number and owner email from **Usage**. No workspace has admin access by default. A grant signs the owner out of existing sessions.
+
+```sh
+npm run saas:operator -- grant WORKSPACE_ID OWNER_EMAIL
+```
+
+Sign in again and open **Usage → Manage workspaces**. Check the pending queue to activate accounts and approve extra credits. Studio admin also shows usage summaries and owner contact information, and can create new workspace trial invitations. It does not show client or commercial content. To remove operator access, run `npm run saas:operator -- revoke WORKSPACE_ID OWNER_EMAIL` in the same shell.
+
 ### Working with past commercials
 
 The station opens to its spot library. Resume the last updated commercial, search by spot or client, filter by review status, or listen to a take in the list. **Clients** opens saved profiles with their commercials, contact details and reusable brief notes. Renaming a client keeps its spots attached.
@@ -159,4 +181,4 @@ For optional AI narration, configure `ELEVENLABS_API_KEY` and set `RADIO_SAAS_VO
 
 Listen to the take and choose **Create review link**. Copy the link into your message to the client. Anyone holding the link can listen and submit one approval or change request. Approval enables downloading the reviewed file in its original format. Links expire in seven days. Close the link to revoke access. From the editor, changing the words of a recorded spot creates a new version. To record another take of a shared commercial, use **Record a new version**. The earlier review and download remain available under their original approval and expiry rules.
 
-The pilot covers station recording and client delivery. Customer recording invitations for voice cloning, broadcast mastering, multi-user teams, password recovery and subscriptions are future integrations.
+The pilot covers station recording and client delivery. Customer recording invitations for voice cloning, broadcast mastering and paid subscriptions are future integrations.

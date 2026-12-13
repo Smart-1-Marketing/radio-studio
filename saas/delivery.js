@@ -2,6 +2,7 @@ import express from 'express';
 import { readFileSync } from 'node:fs';
 import { esc, page } from './views.js';
 import { versionFields } from './revisions.js';
+import { reserveUsage, audioLimit, audioBytes } from './plans.js';
 import { transaction, token } from './db.js';
 
 const limit = 12 * 1024 * 1024;
@@ -38,15 +39,24 @@ function validWav(bytes) {
 function controls(spot, take) {
   return `<input type="hidden" name="version" value="${spot.version}"><input type="hidden" name="take" value="${take?.id || ''}">`;
 }
-export function audioPanel(db,spot,origin,canRender) {
+export function audioPanel(db,spot,origin,canRender,expired=false) {
+  if (expired && !spot.script) return '';
   if (!spot.script) return '<section><h2>Audio</h2><p>Save your script to record a take.</p></section>';
   const take = db.prepare('SELECT id,review,expires,decision,note FROM takes WHERE spot=?').get(spot.id);
   const current = controls(spot,take);
   const path = '/spots/'+spot.id;
   const shared = take?.review && take.expires>Date.now();
   const link = shared ? esc(origin+'/review/'+take.review) : '';
+  const player = take ? `<audio controls preload="metadata" src="${path}/audio"></audio>
+    <a href="${path}/audio?download=1" download>Download recording</a>` : '';
+  if (expired) return take ? `<section><h2>Recording</h2>
+    ${player}
+    ${shared ? `<p>Review link open until ${new Date(take.expires).toUTCString()}.</p>
+      <a href="${link}">Open client review</a>
+      <form method="post" action="${path}/revoke">${current}<input type="hidden" name="review" value="${take.review}"><button>Close review link</button></form>` : ''}
+    </section>` : '';
   return `<section><h2>Audio</h2>
-    ${take ? `<audio controls preload="metadata" src="${path}/audio"></audio>` : ''}
+    ${player}
     ${shared ? `<form method="post" action="${path}/versions">${versionFields(spot)}
       <button>Record a new version</button></form>` : `    ${canRender ? `<form method="post" action="${path}/render">${current}<button>${take?'Replace with AI voice':'Create AI voiceover'}</button></form>` : ''}
     <form id="upload" action="${path}/audio">${current}
@@ -127,15 +137,15 @@ export function stationAudio(app,db,renderVoice) {
   }
   function save(req,form,bytes,mime) {
     current(req,form);
-    const {used} = db.prepare('SELECT COALESCE(sum(length(audio)),0) AS used FROM takes JOIN spots ON spots.id=takes.spot WHERE station=? AND spot!=?').get(req.station.id,req.spot.id);
-    if (used+bytes.length>128*1024*1024) fail(409,'This workspace has reached its pilot audio storage limit.');
+    if (audioBytes(db,req.station.id,req.spot.id)+bytes.length>audioLimit)
+      fail(409,'This take exceeds the workspace storage limit. Check Usage or try a smaller recording.');
     db.prepare('INSERT OR REPLACE INTO takes(spot,id,version,mime,audio) VALUES (?,?,?,?,?)').run(req.spot.id,token(),req.spot.version,mime,bytes);
     db.prepare('DELETE FROM render_jobs WHERE spot=?').run(req.spot.id);
   }
   app.get('/spots/:id/audio',(req,res) => {
     const row = db.prepare('SELECT spot,id,audio,mime FROM takes WHERE spot=?').get(req.spot.id);
     if (!row) fail(404,'No recording is available.');
-    sendAudio(req,res,row);
+    sendAudio(req,res,row,req.query.download==='1');
   });
   app.post('/spots/:id/audio',express.raw({type:'audio/wav',limit,inflate:false}),(req,res) => {
     if (!validWav(req.body)) fail(400,'Choose an uncompressed PCM WAV file.');
@@ -151,8 +161,7 @@ export function stationAudio(app,db,renderVoice) {
         const now = Date.now();
         const job = db.prepare('INSERT INTO render_jobs VALUES (?,?,?) ON CONFLICT(spot) DO UPDATE SET claim=excluded.claim,expires=excluded.expires WHERE expires<=?').run(req.spot.id,claim,now+300000,now);
         if (!job.changes) fail(409,'A recording is already being generated.');
-        const usage = db.prepare('INSERT INTO render_usage VALUES (?,?,1) ON CONFLICT(station,day) DO UPDATE SET count=count+1 WHERE count<10').run(req.station.id,new Date().toISOString().slice(0,10));
-        if (!usage.changes) fail(429,'This workspace has used its ten daily AI recording attempts.');
+        reserveUsage(db,req.station.id,'render',now);
         return saved;
       });
       let bytes;

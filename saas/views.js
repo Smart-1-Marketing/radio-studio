@@ -8,20 +8,29 @@ function field(label, name, type = 'text', attrs = '') {
   return `<label>${label}<input type="${type}" name="${name}" required ${attrs}></label>`;
 }
 export function page(title, body, station, {library=false}={}) {
+  const daysLeft = station?.trialEnds ? Math.ceil((station.trialEnds-Date.now())/86400000) : 0;
+  const trial = station?.expired
+    ? '<aside class="trial-ended">Trial ended. You can still view work and download recordings. <a href="/usage">Review access</a></aside>'
+    : library && daysLeft>0 ? `<a href="/usage" class="trial-chip">Trial · ${daysLeft} ${daysLeft===1?'day':'days'} left</a>` : '';
+  const reminder = library && station.needsBackup
+    ? '<a class="backup-link" href="/security">Save a password recovery code</a>' : '';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>${esc(title)} · Radio Studio</title><link rel="stylesheet" href="/studio.css"></head><body>
   <header class="mast"><div class="mast-inner"><a class="wordmark" href="/"><span aria-hidden="true" class="signal"><i></i><i></i><i></i><i></i><i></i></span>Radio Studio</a>
-  ${station ? `<nav aria-label="Workspace"><a href="/">Spot library</a><a href="/clients">Clients</a></nav>
+  ${station ? `<nav aria-label="Workspace"><a href="/">Spot library</a><a href="/clients">Clients</a>
+    <a href="/team">Team</a><a href="/usage">Usage</a><a href="/security">Security</a></nav>
   <form action="/logout" method="post"><button class="link">Sign out</button></form>` : ''}</div></header>
-  <main class="${library?'workspace':'inner-page'}">${library?'':'<h1>'+esc(title)+'</h1>'}${body}</main></body></html>`;
+  <main class="${library?'workspace':'inner-page'}">${trial || reminder ? '<div class="account-status">'+trial+reminder+'</div>' : ''}
+  ${library?'':'<h1>'+esc(title)+'</h1>'}${body}</main></body></html>`;
 }
 export function access(join) {
   const title = join ? 'Set up your workspace' : 'Sign in';
-  return page(title, `<section><form action="/${join ? 'join' : 'login'}" method="post">
+  return page(title, `<section>${join?'<p>Your 15-day workspace trial starts when you sign up. No card or automatic charge.</p>':''}<form action="/${join ? 'join' : 'login'}" method="post">
     ${join ? field('Invitation code', 'invite', 'password') + field('Station or company name', 'name', 'text', 'maxlength="120"') : ''}
     ${field('Email', 'email', 'email', 'autocomplete="username" maxlength="254"')}
     ${field(join ? 'Password (12 characters or more)' : 'Password', 'password','password', join ? 'minlength="12" autocomplete="new-password"' : 'autocomplete="current-password"')}
     <button>${join ? 'Create workspace' : title}</button></form></section>
+    ${join?'':'<p><a href="/forgot-password">Forgot password?</a></p>'}
     <p><a href="/${join ? 'login' : 'join'}">${join ? 'Already registered? Sign in' : 'Have an invitation? Create your workspace'}</a></p>`);
 }
 export function newSpot(station, clients) {
@@ -32,9 +41,16 @@ export function newSpot(station, clients) {
     <label>What should listeners know?<textarea id="draft-brief" name="brief" rows="4" required maxlength="4000"></textarea></label>
     <button>Create draft</button></form><script defer src="/editor-tools.js"></script></section>`, station);
 }
-export function editor(station, spot, {options, canWrite, clients, audio, revisions, fields, recorded, saved}) {
+export function editor(station, spot, {options, canWrite, clients, audio, revisions, fields, recorded, saved, notice}) {
+  if (station.expired) return page(spot.title,`
+    <p><a href="/">Back to spot library</a></p>
+    <section><h2>Brief</h2><p class="copy">${esc(spot.brief)}</p></section>
+    ${options.length ? '<section><h2>Script options</h2>'+options.map(o=>`<h3>${esc(o.label)}</h3><p class="copy">${esc(o.script)}</p>`).join('')+'</section>' : ''}
+    <section><h2>Your script</h2><p class="copy">${esc(spot.script) || 'No script saved.'}</p></section>
+    ${revisions}${audio}`,station);
   const wordCount = countWords(spot.script);
   return page(spot.title, `<p><a href="/">Back to spot library</a></p>
+  ${notice || ''}
   ${saved ? '<p class="notice" role="status">Script saved.</p>' : ''}
   <section><h2>Brief</h2>
   <p class="copy">${esc(spot.brief)}</p></section>

@@ -72,8 +72,8 @@ function library(station,rows,q,status) {
   const matches = found.filter(s => !status || s.state===status);
   return page('Spot library', `<div class="library-top">
       <div><p class="overline">${esc(station.name)}</p><h1>Spot library</h1></div>
-      <a class="button" href="/spots/new"><span aria-hidden="true">＋</span> New spot</a></div>
-    ${q || status ? '' : `<section class="deck"><div class="deck-copy">
+      ${station.expired ? '' : '<a class="button" href="/spots/new"><span aria-hidden="true">＋</span> New spot</a>'}</div>
+    ${q || status || (station.expired && !last) ? '' : `<section class="deck"><div class="deck-copy">
       <p class="overline">${last ? 'Last worked on' : 'Your first spot'}</p>
       <h2>${last ? esc(last.title) : 'Start with a brief.'}</h2>
       <p>${last ? esc(last.advertiser || 'Spec spot')+' · '+states[last.state]+(last.edition?' · Version '+last.edition:'') : 'Choose a client or make a spec spot for your next pitch.'}</p>
@@ -88,5 +88,5 @@ function library(station,rows,q,status) {
       `<a href="${queryLink(q,k)}"${status===k?' aria-current="true"':''}>${label} <b>${count(k)}</b></a>`).join('')}</div>
     ${matches.length ? `<ul class="record-list">${matches.map(row).join('')}</ul>`
       : rows.length ? '<p>No commercials match these filters. <a href="/#commercials">Clear filters</a></p>'
-      : '<p>Your saved commercials will appear here.</p>'}</section>`,station,{library:true});
+      : station.expired ? '<p>No saved commercials.</p>' : '<p>Your saved commercials will appear here.</p>'}</section>`,station,{library:true});
 }

@@ -34,17 +34,17 @@ function clientProfile(station, client, spots) {
     ${spots.length ? '<ul class="spot-list">'+spots.map(s =>
       `<li><a href="/spots/${s.id}">${esc(s.title)}</a></li>`).join('')+'</ul>'
       : '<p>This client has no spots yet.</p>'}
-    <details><summary>Start a spot for this client</summary>
+    ${station.expired ? '' : `<details><summary>Start a spot for this client</summary>
     <form method="post" action="/spots"><input type="hidden" name="client" value="${client.id}">
     <label>Spot name<input name="title" maxlength="140" required></label>
     <label>What should listeners know?<textarea name="brief" rows="3" maxlength="4000" required>${esc(client.brief_notes)}</textarea></label>
-    <button>Create draft</button></form></details></section>
+    <button>Create draft</button></form></details>`}</section>
     <section><h2>Client details</h2>
     ${client.contact ? `<p>Main contact · ${esc(client.contact)}</p>` : ''}
     ${client.brief_notes ? `<p class="copy">${esc(client.brief_notes)}</p>` : ''}
-    <details><summary>Edit client details</summary><form method="post" action="${path}">
+    ${station.expired ? '' : `<details><summary>Edit client details</summary><form method="post" action="${path}">
     <input type="hidden" name="revision" value="${client.revision}">
-    ${profileFields(client)}<button>Save client changes</button></form></details></section>`, station);
+    ${profileFields(client)}<button>Save client changes</button></form></details>`}</section>`, station);
 }
 
 function directory(station, clients, search) {
@@ -53,9 +53,10 @@ function directory(station, clients, search) {
   return page('Clients', `<p><a href="/">Back to workspace</a></p><section>
     <form action="/clients" method="get" role="search"><label>Find a client<input type="search" name="q" maxlength="120" value="${esc(search)}"></label>
     <button>Search clients</button> ${search ? '<a href="/clients">Clear search</a>' : ''}</form>
-    ${list ? '<ul class="client-list">'+list+'</ul>' : search ? '<p>No matching clients.</p>' : '<p>Add your first client to keep their spots together.</p>'}
-    </section><section><h2>Add a client</h2><form method="post" action="/clients">
-    ${profileFields()}<button>Save client</button></form></section>`, station);
+    ${list ? '<ul class="client-list">'+list+'</ul>' : search ? '<p>No matching clients.</p>'
+      : station.expired ? '<p>No saved clients.</p>' : '<p>Add your first client to keep their spots together.</p>'}
+    </section>${station.expired ? '' : `<section><h2>Add a client</h2><form method="post" action="/clients">
+    ${profileFields()}<button>Save client</button></form></section>`}`, station);
 }
 
 export function registerClientRoutes(app, db) {
