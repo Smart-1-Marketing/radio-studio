@@ -12,6 +12,8 @@
     "dev": "node --watch src/server.js",
     "saas": "node saas/server.js",
     "saas:invite": "node saas/server.js invite",
+    "saas:operator": "node saas/server.js operator",
+    "saas:recover-owner": "node saas/server.js recover-owner",
     "test:saas": "node --test saas/*.test.js"
   },
   "dependencies": {

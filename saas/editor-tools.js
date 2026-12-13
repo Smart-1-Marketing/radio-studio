@@ -25,11 +25,13 @@ const copyLink = document.querySelector('#copy-link');
 if (copyLink) copyLink.onclick = async () => {
   const link = document.querySelector('#review-link');
   const message = document.querySelector('#copy-status');
+  const label = copyLink.dataset.label || 'Link';
   try {
     await navigator.clipboard.writeText(link.value);
-    message.textContent = ' Link copied.';
+    message.textContent = ' ' + label + ' copied.';
   } catch {
+    link.focus();
     link.select();
-    message.textContent = ' Select Copy to copy this link.';
+    message.textContent = ' Select Copy to copy this ' + label.toLowerCase() + '.';
   }
 };

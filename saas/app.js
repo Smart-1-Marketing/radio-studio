@@ -8,6 +8,10 @@ import { publicReviews, stationAudio, audioPanel } from './delivery.js';
 import { stationRevisions, revisionPanel, saveStudioScript, versionFields } from './revisions.js';
 import { registerLibrary } from './library.js';
 import { registerClientRoutes } from './clients.js';
+import { initTeam, registerTeam, registerAcceptance, emailTaken } from './team.js';
+import { registerRecovery, registerSecurity, account, hasRecoveryCode } from './recovery.js';
+import { initPlans, registerPlans, quotaNotice, reserveUsage, startTrial, trialEnds } from './plans.js';
+import { initOperator, registerOperator, isOperator } from './operator.js';
 import { toneById } from '../src/catalog.js';
 
 const derive = promisify(scrypt);
@@ -22,13 +26,28 @@ function value(body, key, limit, optional = false) {
   if ((!v && !optional) || v.length > limit) reject(400, 'Check the form fields and try again.');
   return v;
 }
-export function createApp({ db, origin, writeScripts, renderVoice }) {
+function validEmail(email) {
+  if (typeof email !== 'string' || email.length>254 || /[\x00-\x20\x7f\s,;<>]/.test(email)) return false;
+  const [local,domain,extra] = email.split('@');
+  return Boolean(local && domain && extra===undefined && domain.includes('.') && domain.split('.').every(Boolean));
+}
+async function hashPassword(password) {
+  if (typeof password!=='string' || password.length<12 || password.length>256)
+    reject(400,'Enter a password of 12 to 256 characters.');
+  const salt = randomBytes(16).toString('hex');
+  return {salt,verifier:(await derive(password,salt,64)).toString('hex')};
+}
+
+export function createApp({ db, origin, writeScripts, renderVoice, sendReset }) {
+  initTeam(db);
+  initPlans(db);
+  initOperator(db);
   const app = express();
   const secure = new URL(origin).protocol === 'https:';
   const attempts = new Map();
   app.disable('x-powered-by');
   app.use((req, res, next) => {
-    res.set({'Cache-Control':'no-store','Referrer-Policy':'same-origin',
+    res.set({'Cache-Control':'no-store','Referrer-Policy':'strict-origin',
       'X-Content-Type-Options':'nosniff',
       'Content-Security-Policy':"default-src 'none'; style-src 'self'; media-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"});
     if (req.method === 'POST' && req.headers.origin !== origin) return res.sendStatus(403);
@@ -41,32 +60,37 @@ export function createApp({ db, origin, writeScripts, renderVoice }) {
   app.get('/join', (req, res) => res.send(access(true)));
   app.get('/login', (req, res) => res.send(access(false)));
 
-  function signedIn(res, station) {
+  function signIn(res,station,member=null,login) {
     const raw = token();
-    db.prepare('DELETE FROM sessions WHERE expires <= ?').run(Date.now());
-    db.prepare('INSERT INTO sessions VALUES (?,?,?)').run(digest(raw), station, Date.now()+7*day);
+    const hash = digest(raw);
+    transaction(db,() => {
+      if (login && account(db,login.email)?.verifier!==login.verifier) reject(401,'Sign in again with your current password.');
+      db.prepare('DELETE FROM sessions WHERE expires <= ?').run(Date.now());
+      db.prepare('INSERT INTO sessions VALUES (?,?,?)').run(hash, station, Date.now()+7*day);
+      if (member!==null) db.prepare('INSERT INTO member_sessions VALUES (?,?)').run(hash,member);
+    });
     res.cookie(cookie, raw, { ...cookieOpts, secure, maxAge:7*day }).redirect(303, '/');
   }
   const asyncRoute = fn => (req, res, next) => Promise.resolve(fn(req,res)).catch(next);
+  const auth = {db,origin,signIn,hashPassword,validEmail,asyncRoute,sendReset};
+  registerAcceptance(app,auth);
+  registerRecovery(app,auth);
   app.post('/join', asyncRoute(async (req,res) => {
     const hash = digest(value(req.body,'invite',64));
     if (!db.prepare('SELECT 1 FROM invites WHERE hash=? AND expires>?').get(hash,Date.now())) reject(403,'This invitation is invalid or expired.');
     const name = value(req.body,'name',120);
     const email = value(req.body,'email',254).toLowerCase();
-    const password = req.body.password;
-    const [local, domain, extra] = email.split('@');
-    const validEmail = local && domain && extra === undefined && !/\s/.test(email)
-      && domain.includes('.') && domain.split('.').every(Boolean);
-    if (!validEmail || typeof password !== 'string' || password.length < 12 || password.length > 256)
-      reject(400,'Enter a valid email and a password of 12 to 256 characters.');
-    const salt = randomBytes(16).toString('hex');
-    const verifier = (await derive(password,salt,64)).toString('hex');
+    if (!validEmail(email)) reject(400,'Enter a valid email address.');
+    const {salt,verifier} = await hashPassword(req.body.password);
     const id = transaction(db, () => {
       if (!db.prepare('DELETE FROM invites WHERE hash=? AND expires>?').run(hash,Date.now()).changes) reject(403,'This invitation is invalid or expired.');
-      if (db.prepare('SELECT 1 FROM stations WHERE email=?').get(email)) reject(409,'This email already has a workspace.');
-      return db.prepare('INSERT INTO stations(name,email,salt,verifier) VALUES (?,?,?,?)').run(name,email,salt,verifier).lastInsertRowid;
+      if (emailTaken(db,email)) reject(409,'This email already belongs to a workspace.');
+      db.prepare('DELETE FROM team_invites WHERE email=?').run(email);
+      const station = db.prepare('INSERT INTO stations(name,email,salt,verifier) VALUES (?,?,?,?)').run(name,email,salt,verifier).lastInsertRowid;
+      startTrial(db,station);
+      return station;
     });
-    signedIn(res,id);
+    signIn(res,id);
   }));
   app.post('/login', asyncRoute(async (req,res) => {
     const email = value(req.body,'email',254).toLowerCase();
@@ -78,16 +102,25 @@ export function createApp({ db, origin, writeScripts, renderVoice }) {
     const attempt = attempts.get(key) || { count:0, until:now+60000 };
     attempts.set(key,attempt);
     if (++attempt.count > 30) reject(429,'Too many sign-in attempts. Try again in a minute.');
-    const row = db.prepare('SELECT * FROM stations WHERE email=?').get(email);
+    const row = account(db,email);
     const proof = await derive(password,row?.salt || 'unregistered-account',64);
-    if (!row || !timingSafeEqual(proof,Buffer.from(row.verifier,'hex'))) reject(401,'Check your email and password.');
-    signedIn(res,row.id);
+    if (!row || !/^[0-9a-f]{128}$/.test(row.verifier) || !timingSafeEqual(proof,Buffer.from(row.verifier,'hex'))) reject(401,'Check your email and password.');
+    signIn(res,row.station,row.member,row);
   }));
   app.use((req,res,next) => {
     const raw = /(?:^|;\s*)radio_station_session=([0-9a-f]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
     req.sessionHash = digest(raw || '');
-    req.station = db.prepare('SELECT stations.id,name FROM sessions JOIN stations ON stations.id=sessions.station WHERE hash=? AND expires>?').get(req.sessionHash,Date.now());
-    if (!req.station) return res.redirect(303,'/login');
+    const station = db.prepare(`SELECT s.id,s.name,COALESCE(m.email,s.email) AS email,ms.member AS memberId
+      FROM sessions a JOIN stations s ON s.id=a.station
+      LEFT JOIN member_sessions ms ON ms.hash=a.hash
+      LEFT JOIN members m ON m.id=ms.member AND m.station=s.id
+      WHERE a.hash=? AND a.expires>? AND (ms.member IS NULL OR m.id IS NOT NULL)`).get(req.sessionHash,Date.now());
+    if (!station) return res.redirect(303,'/login');
+    station.role = station.memberId===null ? 'owner' : 'member';
+    station.trialEnds = trialEnds(db,station.id);
+    station.expired = station.trialEnds!==null && station.trialEnds<=Date.now();
+    if (req.path==='/') station.needsBackup = !hasRecoveryCode(db,station);
+    req.station = station;
     next();
   });
   app.post('/logout', (req,res) => {
@@ -95,9 +128,19 @@ export function createApp({ db, origin, writeScripts, renderVoice }) {
     res.clearCookie(cookie,{...cookieOpts,secure}).redirect(303,'/login');
   });
   app.get('/editor-tools.js',(req,res) => res.type('js').send(editorTools));
+  registerSecurity(app,auth);
+  registerTeam(app,auth);
+  registerPlans(app,{db,writing:Boolean(writeScripts),render:Boolean(renderVoice),isOperator});
+  registerOperator(app,db,origin);
+  app.use((req,res,next) => {
+    if (req.station.expired && req.method==='POST' && !/^\/spots\/\d+\/revoke$/.test(req.path))
+      reject(403,'Your trial has ended. Request full access in Usage to keep creating.');
+    next();
+  });
   registerClientRoutes(app, db);
   registerLibrary(app, db);
   app.get('/spots/new', (req,res) => {
+    if (req.station.expired) return res.redirect(303,'/usage');
     const clients = db.prepare(`SELECT c.id,c.name,p.brief_notes FROM clients c
       LEFT JOIN client_profiles p ON p.client=c.id AND p.station=c.station
       WHERE c.station=? ORDER BY c.name COLLATE NOCASE`).all(req.station.id);
@@ -121,8 +164,9 @@ export function createApp({ db, origin, writeScripts, renderVoice }) {
     const clients = db.prepare('SELECT id,name FROM clients WHERE station=? ORDER BY name COLLATE NOCASE').all(req.station.id);
     const recorded = Boolean(db.prepare('SELECT 1 FROM takes WHERE spot=?').get(req.spot.id));
     res.send(editor(req.station, req.spot, {
+      notice: req.station.expired ? '' : quotaNotice(db,req.station.id,{writing:writeScripts && !options,render:Boolean(renderVoice && req.spot.script)}),
       clients, options: JSON.parse(options || '[]'), canWrite: Boolean(writeScripts),
-      audio: audioPanel(db,req.spot,origin,Boolean(renderVoice)), revisions: revisionPanel(db,req.spot),
+      audio: audioPanel(db,req.spot,origin,Boolean(renderVoice),req.station.expired), revisions: revisionPanel(db,req.spot,req.station.expired),
       fields: versionFields(req.spot), recorded, saved: req.query.saved === 'script'
     }));
   });
@@ -156,8 +200,7 @@ export function createApp({ db, origin, writeScripts, renderVoice }) {
       const job = db.prepare('SELECT * FROM writing_jobs WHERE spot=?').get(spot.id);
       if (job?.options) return false;
       if (job && started-job.started < 300000) reject(409,'Scripts are being written. Reopen this spot shortly.');
-      const used = db.prepare('INSERT INTO writing_usage VALUES (?,?,1) ON CONFLICT(station,day) DO UPDATE SET count=count+1 WHERE count<10').run(req.station.id,new Date().toISOString().slice(0,10));
-      if (!used.changes) reject(429,'Your workspace has used its ten daily drafting requests.');
+      reserveUsage(db,req.station.id,'writing',started);
       db.prepare('INSERT OR REPLACE INTO writing_jobs(spot,started) VALUES (?,?)').run(spot.id,started);
       return true;
     });
@@ -179,7 +222,7 @@ export function createApp({ db, origin, writeScripts, renderVoice }) {
   }));
   app.use((err,req,res,next) => {
     const status = err.status || 500;
-    res.status(status).send(page('Radio Studio',`<p>${esc(status<500 || status===502 || status===503 ? err.message : 'Unable to save your work. Try again.')}</p><a href="/">Return to workspace</a>`,req.station));
+    res.status(status).send(page('Radio Studio',`<p>${esc(status<500 || status===502 || status===503 ? err.message : 'Unable to save your work. Try again.')}</p>${req.station && (status===429 || req.station.expired)?'<p><a href="/usage">Check usage and access</a></p>':''}<a href="/">Return to workspace</a>`,req.station));
   });
   return app;
 }
