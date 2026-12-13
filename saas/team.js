@@ -31,7 +31,7 @@ export function emailTaken(db, email) {
 function reject(status, message) { throw Object.assign(new Error(message), { status }); }
 function normalize(email) { return typeof email === 'string' ? email.trim().toLowerCase() : ''; }
 function requireActive(db, station) {
-  if (isExpired(db,station)) reject(403,'The workspace trial has ended. The owner can renew access before adding teammates.');
+  if (isExpired(db,station)) reject(403,'Restore workspace access before inviting teammates.');
 }
 function requireOwner(req,res,next) {
   if (req.station.role !== 'owner') reject(403,'Only the workspace owner can manage access.');

@@ -1,0 +1,29 @@
+.billing { overflow-wrap: anywhere; }
+.billing-head,.billing-order { display: flex; align-items: center; gap: .8rem; flex-wrap: wrap; }
+.billing-head { justify-content: space-between; }
+.billing-head p { color: var(--muted); font-weight: 650; margin: 0; }
+.billing-plan { display: grid; grid-template-columns: minmax(0,1fr) minmax(13rem,38%); gap: 1.25rem; align-items: center; background: linear-gradient(115deg,#172a37,#214856); }
+.billing-plan > :only-child,.billing-plan > :nth-child(3) { grid-column: 1/-1; }
+.billing-plan > div > :last-child,.billing .usage-grid { margin-bottom: 0; }
+.billing-plan .overline { display: flex; gap: .55rem; align-items: center; color: #9feada; }
+.billing-plan .overline::before { content: ''; width: .55rem; height: .55rem; background: currentColor; border-radius: 50%; }
+.billing-plan h2 { font-size: clamp(1.75rem,4vw,2.45rem); letter-spacing: -.055em; margin: 0; }
+.billing-plan a { color: #ffb984; }
+.billing-plan small { color: #d9e4e7; margin-top: .55rem; }
+.billing-plan form + form { border-top: 1px solid #ffffff42; padding-top: 1rem; margin: 0; }
+.billing-offer p { margin-top: 0; margin-bottom: .55rem; font-size: .9rem; }
+.billing-offer strong { font-size: 1.35rem; letter-spacing: -.04em; }
+.billing-plan .billing-offer strong { font-size: 1.8rem; }
+.billing button { width: 100%; overflow-wrap: anywhere; }
+.billing .usage-panel { display: flex; flex-direction: column; }
+.billing .usage-panel > :last-child { margin-top: auto; }
+.billing-order { border-top: 1px solid var(--line); padding: .85rem 0; font-variant-numeric: tabular-nums; }
+.billing-order > div { flex: 1 1 10rem; }
+.billing-order .state { min-width: 6rem; text-align: center; }
+@media (max-width: 620px) {
+  .billing-plan { grid-template-columns: minmax(0,1fr); }
+  .billing-order > div { flex-basis: 100%; }
+  .billing-order .state { margin-left: auto; }
+}
+
+.billing button.link { width: auto; color: var(--ink); text-decoration: underline; padding-left: 0; text-underline-offset: .18em; }

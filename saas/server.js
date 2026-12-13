@@ -3,10 +3,20 @@ import { openDatabase, issueInvite } from './db.js';
 import { createResetSender, initRecovery, ownerRescue } from './recovery.js';
 import { initTeam } from './team.js';
 import { initOperator, setOperator } from './operator.js';
+import { createBilling, startBilling } from './stripe-config.js';
 import { createApp } from './app.js';
 
 const db = openDatabase(process.env.RADIO_SAAS_DATA_DIR || './data/workspaces');
-if (process.argv[2] === 'invite') {
+if (process.argv[2] === 'check-billing') {
+  const billing = await createBilling();
+  if (!billing) console.log('Stripe is off. Manual approvals are available.');
+  else {
+    console.log(billing.live ? 'Live Stripe prices' : 'Test Stripe prices');
+    for (const [kind,price] of Object.entries(billing.prices))
+      console.log(kind, (price.amount/100).toFixed(2), 'USD');
+  }
+  db.close();
+} else if (process.argv[2] === 'invite') {
   console.log(issueInvite(db));
   db.close();
 } else if (process.argv[2] === 'recover-owner') {
@@ -34,5 +44,7 @@ if (process.argv[2] === 'invite') {
     const { normalizeForSpeech } = await import('../src/services/speech.js');
     renderVoice = script => renderAudio({voiceId:process.env.RADIO_SAAS_VOICE_ID, script:normalizeForSpeech(script).spoken});
   }
-  createApp({db,origin:url.origin,writeScripts,renderVoice,sendReset:createResetSender()}).listen(port, () => console.log('Radio Studio workspace at ' + url.origin));
+  const billing = startBilling();
+  if (billing?.live && url.protocol!=='https:') throw new Error('Live billing requires an HTTPS origin.');
+  createApp({db,billing,origin:url.origin,writeScripts,renderVoice,sendReset:createResetSender()}).listen(port, () => console.log('Radio Studio workspace at ' + url.origin));
 }

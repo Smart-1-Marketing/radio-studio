@@ -1,4 +1,5 @@
 import { transaction } from './db.js';
+import { isPaid, openOrder, subscriptionFor, canSubscribe } from './billing-store.js';
 import { esc, page } from './views.js';
 
 const day = 86_400_000;
@@ -41,7 +42,7 @@ export function trialEnds(db,station) {
 }
 export function isExpired(db,station,now=Date.now()) {
   const ends = trialEnds(db,station);
-  return ends!==null && ends<=now;
+  return ends!==null && ends<=now && !isPaid(subscriptionFor(db,station),now);
 }
 
 export function audioBytes(db,station,exceptSpot=null) {
@@ -55,7 +56,8 @@ export function usageSnapshot(db,station,now=Date.now()) {
     (SELECT count(*) FROM spots WHERE station=?) AS spots,
     (SELECT count(*) FROM takes JOIN spots ON spots.id=takes.spot WHERE station=?) AS recordings`
   ).get(station,station,station,station);
-  const result = {trialEnds:trialEnds(db,station), audioBytes:audioBytes(db,station), ...counts};
+  const subscription = subscriptionFor(db,station);
+  const result = {subscription,trialEnds:isPaid(subscription,now)?null:trialEnds(db,station), audioBytes:audioBytes(db,station), ...counts};
   return {...result,...allowance(db,station,now)};
 }
 function allowance(db,station,now) {
@@ -84,13 +86,19 @@ export function quotaNotice(db,station,{writing,render}) {
 // Called inside the same BEGIN IMMEDIATE as the job claim. Provider failures
 // count as attempts, while duplicate submissions and blocked calls do not.
 export function reserveUsage(db,station,kind,now=Date.now()) {
-  if (isExpired(db,station,now)) fail(403,'Your trial has ended.');
+  if (isExpired(db,station,now)) fail(403,'Workspace access is paused.');
   const {table,title} = products[kind];
   const {count} = db.prepare('INSERT INTO '+table+` VALUES (?,?,1) ON CONFLICT(station,day)
     DO UPDATE SET count=count+1 RETURNING count`).get(station,utcDay(now));
   if (count<=dailyLimit) return;
   const spent = db.prepare('UPDATE extra_credits SET balance=balance-1 WHERE station=? AND kind=? AND balance>0').run(station,kind);
   if (!spent.changes) fail(429,title+' are used up for today. The allowance refreshes at midnight UTC. The workspace owner can request more in Usage.');
+}
+
+// Called within the transaction that accepts a payment or manual request.
+export function grantCredits(db,station,kind) {
+  db.prepare(`INSERT INTO extra_credits VALUES (?,?,?)
+    ON CONFLICT(station,kind) DO UPDATE SET balance=balance+excluded.balance`).run(station,kind,packSize);
 }
 
 export function approveRequest(db,id) {
@@ -102,8 +110,7 @@ export function approveRequest(db,id) {
       db.prepare('DELETE FROM trial_periods WHERE station=?').run(station);
     } else {
       if (isExpired(db,station)) fail(409,'Activate the workspace before approving more credits.');
-      db.prepare(`INSERT INTO extra_credits VALUES (?,?,?)
-        ON CONFLICT(station,kind) DO UPDATE SET balance=balance+excluded.balance`).run(station,kind,packSize);
+      grantCredits(db,station,kind);
     }
     db.prepare('UPDATE plan_requests SET approved=? WHERE id=?').run(Date.now(),id);
     return true;
@@ -115,7 +122,7 @@ function requestButton(kind,label,pending) {
   return `<form method="post" action="/usage/request"><button name="kind" value="${kind}">${label}</button></form>`;
 }
 
-function usagePanel(kind,{used,extra},station,pending,available) {
+function usagePanel(kind,{used,extra},station,pending,available,online) {
   const {title} = products[kind];
   const remaining = Math.max(dailyLimit-used,0);
   return `<article class="usage-panel">
@@ -127,11 +134,31 @@ function usagePanel(kind,{used,extra},station,pending,available) {
       !remaining && !extra ? '<p class="quota-warning">Limit reached. Manual work is still available.</p>' :
       remaining<=2 && !extra ? '<p class="quota-warning">Running low for today</p>' : ''}
     ${!station.expired && station.role==='owner' && (available || pending.has(kind))
-      ? requestButton(kind,'Request '+packSize+' extra',pending) : ''}
+      ? online && !pending.has(kind) ? '<a class="button" href="/billing">Buy extra credits</a>'
+        : requestButton(kind,'Request '+packSize+' extra',pending) : ''}
   </article>`;
 }
 
-export function registerPlans(app,{db,writing,render,isOperator}) {
+function planDetails(station,usage,pending,billing) {
+  const sub = usage.subscription;
+  const owner = station.role==='owner';
+  if (sub?.status==='processing') return `<p class="notice">Renewal processing.
+    ${owner?'<a href="/billing">Check payment status</a>':'Ask the workspace owner to check Billing.'}</p>`;
+  if (isPaid(sub)) return `<section class="plan-info"><h2>Monthly subscription</h2>
+    <p>${sub.cancelAtEnd?'Ends':'Renews'} ${utcTime(sub.periodEnd)}.</p>
+    ${owner?'<a class="button light" href="/billing">Manage billing</a>':''}</section>`;
+  if (usage.trialEnds===null) return '<p class="notice">Active workspace · No trial deadline</p>';
+  const action = !owner ? 'Your workspace owner can manage access.'
+    : pending.has('activate') || (!billing && canSubscribe(usage.trialEnds,sub))
+      ? requestButton('activate','Request full access',pending)
+      : '<a class="button light" href="/billing">Review billing</a>';
+  return `<section class="plan-info"><h2>${sub?'Workspace access':'15-day trial'}</h2>
+    <p>Trial ${station.expired?'ended':'ends'} ${utcTime(usage.trialEnds)}.
+    ${sub?'Check your subscription status in Billing.':'You can still view work and download recordings after the trial. No automatic charge.'}</p>
+    ${action}</section>`;
+}
+
+export function registerPlans(app,{db,writing,render,isOperator,billing}) {
   app.get('/usage',(req,res) => {
     const station = req.station;
     const now = Date.now();
@@ -147,11 +174,7 @@ export function registerPlans(app,{db,writing,render,isOperator}) {
       <p class="overline">${esc(station.name)} · Workspace #${station.id}</p>
       <p>${esc(station.email)} · ${owner?'Owner':'Member'}
       ${isOperator(db,station)?' · <a href="/admin">Manage workspaces</a>':''}</p>
-      ${usage.trialEnds!==null ? `<section class="plan-info">
-        <h2>15-day trial</h2><p>${station.expired?'Ended':'Ends'} ${utcTime(usage.trialEnds)}.
-        After the trial, you can open saved work and download recordings. There is no automatic charge.</p>
-        ${owner?requestButton('activate','Request full access',pending):'Your workspace owner can request full access.'}
-      </section>` : '<p class="notice">Active workspace · No trial deadline</p>'}
+      ${planDetails(station,usage,pending,billing)}
       <dl class="studio-counts">
         <div><dt>Team size</dt><dd>${usage.people}</dd></div>
         <div><dt>Clients</dt><dd>${usage.clients}</dd></div>
@@ -160,10 +183,10 @@ export function registerPlans(app,{db,writing,render,isOperator}) {
       </dl>
       <section><h2>Daily allowance</h2>
         <p>Shared by the team. Refreshes at midnight UTC. Next refresh on ${utcDay(now+day)}.</p>
-        <div class="usage-grid">${usagePanel('writing',usage.writing,station,pending,writing)}
-          ${usagePanel('render',usage.render,station,pending,render)}</div>
+        <div class="usage-grid">${usagePanel('writing',usage.writing,station,pending,writing,billing)}
+          ${usagePanel('render',usage.render,station,pending,render,billing)}</div>
         <p>One batch writes three script options. Each AI attempt counts, even if the provider fails. Manual scripts, recordings and uploads use no AI credits.</p>
-        ${writing || render ? `<p>${owner?'Requests go to the studio operator for approval.':'Ask your workspace owner to request extras.'} There is no automatic charge. Approved extras are used after the daily allowance and carry over until used.</p>` : ''}
+        ${writing || render ? `<p>${billing?'Owners can buy five extra credits at a time in Billing.':owner?'Requests go to the studio operator for approval.':'Ask your workspace owner to request extras.'} Extras are used after the daily allowance and carry over until used.</p>` : ''}
         <small>Last 30 days including today · ${totals[0]} script batches · ${totals[1]} voice attempts</small>
       </section>
       <section><h2>Audio storage</h2>
@@ -178,7 +201,10 @@ export function registerPlans(app,{db,writing,render,isOperator}) {
     const kind = req.body?.kind;
     if (!['writing','render','activate'].includes(kind)) fail(400,'Choose a valid request.');
     transaction(db,() => {
-      if (kind==='activate' && trialEnds(db,id)===null) fail(409,'This workspace is already active.');
+      if (billing || openOrder(db,id,kind==='activate'?'subscription':kind))
+        fail(409,'Use Billing to manage online payments.');
+      if (kind==='activate' && !canSubscribe(trialEnds(db,id),subscriptionFor(db,id)))
+        fail(409,'Check your existing workspace plan.');
       if (kind!=='activate' && isExpired(db,id)) fail(403,'Request full access before requesting more credits.');
       if ((kind==='writing' && !writing) || (kind==='render' && !render)) fail(503,'This AI provider is not connected.');
       db.prepare(`INSERT INTO plan_requests(station,kind,requested) VALUES (?,?,?)

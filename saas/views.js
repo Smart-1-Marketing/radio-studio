@@ -10,7 +10,7 @@ function field(label, name, type = 'text', attrs = '') {
 export function page(title, body, station, {library=false}={}) {
   const daysLeft = station?.trialEnds ? Math.ceil((station.trialEnds-Date.now())/86400000) : 0;
   const trial = station?.expired
-    ? '<aside class="trial-ended">Trial ended. You can still view work and download recordings. <a href="/usage">Review access</a></aside>'
+    ? '<aside class="trial-ended">Editing paused. You can still view work and download recordings. <a href="/usage">Review access</a></aside>'
     : library && daysLeft>0 ? `<a href="/usage" class="trial-chip">Trial · ${daysLeft} ${daysLeft===1?'day':'days'} left</a>` : '';
   const reminder = library && station.needsBackup
     ? '<a class="backup-link" href="/security">Save a password recovery code</a>' : '';
@@ -18,7 +18,7 @@ export function page(title, body, station, {library=false}={}) {
   <title>${esc(title)} · Radio Studio</title><link rel="stylesheet" href="/studio.css"></head><body>
   <header class="mast"><div class="mast-inner"><a class="wordmark" href="/"><span aria-hidden="true" class="signal"><i></i><i></i><i></i><i></i><i></i></span>Radio Studio</a>
   ${station ? `<nav aria-label="Workspace"><a href="/">Spot library</a><a href="/clients">Clients</a>
-    <a href="/team">Team</a><a href="/usage">Usage</a><a href="/security">Security</a></nav>
+    <a href="/team">Team</a><a href="/usage">Usage</a>${station.role==='owner'?'<a href="/billing">Billing</a>':''}<a href="/security">Security</a></nav>
   <form action="/logout" method="post"><button class="link">Sign out</button></form>` : ''}</div></header>
   <main class="${library?'workspace':'inner-page'}">${trial || reminder ? '<div class="account-status">'+trial+reminder+'</div>' : ''}
   ${library?'':'<h1>'+esc(title)+'</h1>'}${body}</main></body></html>`;

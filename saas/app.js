@@ -12,6 +12,9 @@ import { initTeam, registerTeam, registerAcceptance, emailTaken } from './team.j
 import { registerRecovery, registerSecurity, account, hasRecoveryCode } from './recovery.js';
 import { initPlans, registerPlans, quotaNotice, reserveUsage, startTrial, trialEnds } from './plans.js';
 import { initOperator, registerOperator, isOperator } from './operator.js';
+import { registerWebhook } from './billing-webhook.js';
+import { registerBilling } from './billing.js';
+import { initBilling, isPaid, subscriptionFor } from './billing-store.js';
 import { toneById } from '../src/catalog.js';
 
 const derive = promisify(scrypt);
@@ -19,7 +22,7 @@ const editorTools = readFileSync(new URL('./editor-tools.js', import.meta.url), 
 const day = 86400000;
 const cookie = 'radio_station_session';
 const cookieOpts = { httpOnly: true, sameSite: 'lax', path: '/' };
-const css = readFileSync(new URL('./studio.css', import.meta.url), 'utf8');
+const css = ['studio.css','billing.css'].map(file=>readFileSync(new URL(file,import.meta.url),'utf8')).join('\n');
 function reject(status, message) { throw Object.assign(new Error(message), { status }); }
 function value(body, key, limit, optional = false) {
   const v = typeof body?.[key] === 'string' ? body[key].trim() : '';
@@ -38,18 +41,22 @@ async function hashPassword(password) {
   return {salt,verifier:(await derive(password,salt,64)).toString('hex')};
 }
 
-export function createApp({ db, origin, writeScripts, renderVoice, sendReset }) {
+export function createApp({ db, origin, writeScripts, renderVoice, sendReset, billing=null }) {
   initTeam(db);
+  initBilling(db);
   initPlans(db);
   initOperator(db);
   const app = express();
   const secure = new URL(origin).protocol === 'https:';
   const attempts = new Map();
   app.disable('x-powered-by');
+  // Stripe sends signed raw JSON without a browser origin or login cookie.
+  const refreshPayments = registerWebhook(app,db,billing);
   app.use((req, res, next) => {
+    const stripeHosts = billing && /^\/billing\/?$/i.test(req.path) ? ' https://checkout.stripe.com https://billing.stripe.com' : '';
     res.set({'Cache-Control':'no-store','Referrer-Policy':'strict-origin',
       'X-Content-Type-Options':'nosniff',
-      'Content-Security-Policy':"default-src 'none'; style-src 'self'; media-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"});
+      'Content-Security-Policy':"default-src 'none'; style-src 'self'; media-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'"+stripeHosts+"; base-uri 'none'; frame-ancestors 'none'"});
     if (req.method === 'POST' && req.headers.origin !== origin) return res.sendStatus(403);
     next();
   });
@@ -117,7 +124,8 @@ export function createApp({ db, origin, writeScripts, renderVoice, sendReset }) 
       WHERE a.hash=? AND a.expires>? AND (ms.member IS NULL OR m.id IS NOT NULL)`).get(req.sessionHash,Date.now());
     if (!station) return res.redirect(303,'/login');
     station.role = station.memberId===null ? 'owner' : 'member';
-    station.trialEnds = trialEnds(db,station.id);
+    station.subscription = subscriptionFor(db,station.id);
+    station.trialEnds = isPaid(station.subscription) ? null : trialEnds(db,station.id);
     station.expired = station.trialEnds!==null && station.trialEnds<=Date.now();
     if (req.path==='/') station.needsBackup = !hasRecoveryCode(db,station);
     req.station = station;
@@ -130,11 +138,13 @@ export function createApp({ db, origin, writeScripts, renderVoice, sendReset }) 
   app.get('/editor-tools.js',(req,res) => res.type('js').send(editorTools));
   registerSecurity(app,auth);
   registerTeam(app,auth);
-  registerPlans(app,{db,writing:Boolean(writeScripts),render:Boolean(renderVoice),isOperator});
+  const paymentOptions = {db,origin,billing,asyncRoute,writing:Boolean(writeScripts),render:Boolean(renderVoice)};
+  registerBilling(app,{...paymentOptions,refreshPayments});
+  registerPlans(app,{...paymentOptions,isOperator});
   registerOperator(app,db,origin);
   app.use((req,res,next) => {
     if (req.station.expired && req.method==='POST' && !/^\/spots\/\d+\/revoke$/.test(req.path))
-      reject(403,'Your trial has ended. Request full access in Usage to keep creating.');
+      reject(403,'Workspace access is paused. Check Usage to keep creating.');
     next();
   });
   registerClientRoutes(app, db);
@@ -222,7 +232,7 @@ export function createApp({ db, origin, writeScripts, renderVoice, sendReset }) 
   }));
   app.use((err,req,res,next) => {
     const status = err.status || 500;
-    res.status(status).send(page('Radio Studio',`<p>${esc(status<500 || status===502 || status===503 ? err.message : 'Unable to save your work. Try again.')}</p>${req.station && (status===429 || req.station.expired)?'<p><a href="/usage">Check usage and access</a></p>':''}<a href="/">Return to workspace</a>`,req.station));
+    res.status(status).send(page('Radio Studio',`<p>${esc(status<500 || status===502 || status===503 ? err.message : 'Unable to save your work. Try again.')}</p>${req.station?.role==='owner' && req.path.startsWith('/billing')?'<p><a href="/billing">Back to Billing</a></p>':''}${req.station && (status===429 || req.station.expired)?'<p><a href="/usage">Check usage and access</a></p>':''}<a href="/">Return to workspace</a>`,req.station));
   });
   return app;
 }
