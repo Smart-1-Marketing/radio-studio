@@ -27,8 +27,15 @@ export function initBilling(db) {
   `);
 }
 
+export function suiteLink(db,id) {
+  return db.prepare('SELECT * FROM suite_links WHERE station=?').get(id);
+}
+
 export function subscriptionFor(db,station) {
-  return db.prepare('SELECT * FROM billing_subscriptions WHERE station=?').get(station) ?? null;
+  return db.prepare('SELECT * FROM billing_subscriptions WHERE station=?').get(station) ??
+    db.prepare(`SELECT o.station,o.subscription,o.status,o.periodEnd,o.cancelAtEnd FROM suite_orders o
+      JOIN suite_links l ON l.association=o.association WHERE o.station=? AND o.subscription IS NOT NULL
+      ORDER BY o.created DESC LIMIT 1`).get(station) ?? null;
 }
 export function isPaid(subscription,now=Date.now()) {
   return ['active','processing'].includes(subscription?.status) && subscription.periodEnd>now;

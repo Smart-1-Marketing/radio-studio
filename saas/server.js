@@ -9,7 +9,7 @@ import { createApp } from './app.js';
 const db = openDatabase(process.env.RADIO_SAAS_DATA_DIR || './data/workspaces');
 if (process.argv[2] === 'check-billing') {
   const billing = await createBilling();
-  if (!billing) console.log('Stripe is off. Manual approvals are available.');
+  if (!billing) console.log('Stripe is off. Unlinked workspaces use manual approvals.');
   else {
     console.log(billing.live ? 'Live Stripe prices' : 'Test Stripe prices');
     for (const [kind,price] of Object.entries(billing.prices))

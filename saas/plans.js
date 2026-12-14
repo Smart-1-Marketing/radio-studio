@@ -1,5 +1,5 @@
 import { transaction } from './db.js';
-import { isPaid, openOrder, subscriptionFor, canSubscribe } from './billing-store.js';
+import { isPaid, openOrder, suiteLink, subscriptionFor, canSubscribe } from './billing-store.js';
 import { esc, page } from './views.js';
 
 const day = 86_400_000;
@@ -158,10 +158,11 @@ function planDetails(station,usage,pending,billing) {
     ${action}</section>`;
 }
 
-export function registerPlans(app,{db,writing,render,isOperator,billing}) {
+export function registerPlans(app,{db,writing,render,isOperator,billing:stripe}) {
   app.get('/usage',(req,res) => {
     const station = req.station;
     const now = Date.now();
+    const billing = stripe || suiteLink(db,station.id);
     const usage = usageSnapshot(db,station.id,now);
     const pending = new Set(db.prepare('SELECT kind FROM plan_requests WHERE station=? AND approved IS NULL')
       .all(station.id).map(row=>row.kind));
@@ -201,7 +202,7 @@ export function registerPlans(app,{db,writing,render,isOperator,billing}) {
     const kind = req.body?.kind;
     if (!['writing','render','activate'].includes(kind)) fail(400,'Choose a valid request.');
     transaction(db,() => {
-      if (billing || openOrder(db,id,kind==='activate'?'subscription':kind))
+      if (stripe || suiteLink(db,id) || openOrder(db,id,kind==='activate'?'subscription':kind))
         fail(409,'Use Billing to manage online payments.');
       if (kind==='activate' && !canSubscribe(trialEnds(db,id),subscriptionFor(db,id)))
         fail(409,'Check your existing workspace plan.');

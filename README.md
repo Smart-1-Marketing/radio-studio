@@ -147,7 +147,7 @@ For other hosts, start this entry point as its own Node 24 service with `npm run
 
 ### Trial, team and account recovery
 
-New workspaces start a 15-day trial on registration. Existing pilot workspaces keep their access. After expiry, people can log in to view their clients, scripts and history, listen to and download their recordings, close shared links, manage security and remove team access. Editing, generating, recording, sharing new reviews and adding people pause. Open client links keep their own deadlines. With Stripe off, a request for full access in **Usage** stays pending until a studio operator approves it. Activation restores production and removes the trial deadline.
+New workspaces start a 15-day trial on registration. Existing pilot workspaces keep their access. After expiry, people can log in to view their clients, scripts and history, listen to and download their recordings, close shared links, manage security and remove team access. Editing, generating, recording, sharing new reviews and adding people pause. Open client links keep their own deadlines. With manual billing, a request for full access in **Usage** stays pending until a studio operator approves it. Activation restores production and removes the trial deadline.
 
 In **Team**, the owner creates a single-use link tied to an email address and shares it privately with that person. Each link expires in seven days. The recipient enters the invited email and sets a personal password. The link and email do not verify mailbox ownership. Each email can belong to one workspace. Everyone can work on the same clients and commercials. Only the owner can invite, revoke invites, remove members and request allowance changes. Removing a member ends their sessions immediately. Give clients a review link for approval.
 
@@ -167,9 +167,15 @@ npm run saas:operator -- grant WORKSPACE_ID OWNER_EMAIL
 
 Sign in again and open **Usage → Manage workspaces**. Check the pending queue to activate accounts and approve extra credits. Studio admin also shows usage summaries and owner contact information, and can create new workspace trial invitations. It does not show client or commercial content. To remove operator access, run `npm run saas:operator -- revoke WORKSPACE_ID OWNER_EMAIL` in the same shell.
 
-### Optional Stripe billing
+### Smart 1 Suite billing through EDISON
 
-**Billing** is visible to workspace owners. With Stripe off, the pilot uses the existing manual approval queue. With Stripe enabled, owners can subscribe to one monthly workspace plan, buy packs of five extra attempts per connected AI tool and manage payment details or cancellation through the Stripe customer portal. A workspace with permanent access keeps it and can purchase extra credits without subscribing.
+Connect each approved workspace in **Studio admin → Connect EDISON and Smart 1 Suite**. A verified operator creates a one-time code. The EDISON administrator confirms the owner and links the exact Suite contact in **Product subscriptions → Radio Studio**. Owners use **Billing** for the monthly plan and optional five-credit packs. EDISON checks payments and shows workspace usage. Existing Radio Studio logins, team permissions, trials and client review links stay in place.
+
+See [Suite activation, verification and recovery](saas/SUITE.md). A connected workspace uses Suite exclusively. Leave direct Stripe disabled for a Suite-only rollout.
+
+### Optional Stripe billing for unlinked workspaces
+
+**Billing** is visible to workspace owners. With Stripe off, unlinked workspaces use the existing manual approval queue. With Stripe enabled, owners can subscribe to one monthly workspace plan, buy packs of five extra attempts per connected AI tool and manage payment details or cancellation through the Stripe customer portal. A workspace with permanent access keeps it and can purchase extra credits without subscribing.
 
 The trial never charges a card. Explicit subscription checkout starts billing immediately, even during the trial. Paid access uses the same shared daily limits and storage. Cancellation scheduled for period end preserves access until then. If a payment fails or a subscription ends, any unexpired original trial remains available. Read access, downloads, recovery and Billing remain available after expiration.
 
