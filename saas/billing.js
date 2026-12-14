@@ -1,4 +1,6 @@
 import { rateLimit } from 'express-rate-limit';
+import { suiteLink } from './suite-store.js';
+import { linkedBilling, suiteCheckout } from './suite.js';
 import { billingPage } from './billing-view.js';
 import { isExpired, trialEnds, usageSnapshot } from './plans.js';
 import { attachSession, billingCustomer, canSubscribe, checkMode, reserveOrder, subscriptionFor } from './billing-store.js';
@@ -58,11 +60,14 @@ export function registerBilling(app,{db,origin,billing,writing,render,asyncRoute
     next();
   };
   const requireStripe = (req,res,next) => {
+    if (suiteLink(db,req.station.id)) fail(409,'This workspace uses Smart 1 Suite.');
     if (!billing) fail(503,'Online payments are unavailable. Check Usage for manual requests.');
     next();
   };
   app.get('/billing',owner,(req,res) => {
     const station = req.station;
+    const link = suiteLink(db,station.id);
+    if (link) return res.send(linkedBilling(db,station,link,{writing,render}));
     const subscription = subscriptionFor(db,station.id);
     const ends = trialEnds(db,station.id);
     const pending = db.prepare('SELECT kind FROM plan_requests WHERE station=? AND approved IS NULL')
@@ -76,6 +81,7 @@ export function registerBilling(app,{db,origin,billing,writing,render,asyncRoute
       returned:billing ? req.query.returned : undefined
     }));
   });
+  app.post('/billing/suite/checkout',owner,limit,(req,res)=>suiteCheckout(db,req,res,{writing,render}));
   app.post('/billing/checkout',owner,requireStripe,limit,asyncRoute(async (req,res) => {
     const {station} = req;
     if (!billing.prices) fail(503,'Checkout is temporarily unavailable. Try again in a minute.');

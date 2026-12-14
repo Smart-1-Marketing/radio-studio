@@ -13,6 +13,8 @@ import { registerRecovery, registerSecurity, account, hasRecoveryCode } from './
 import { initPlans, registerPlans, quotaNotice, reserveUsage, startTrial, trialEnds } from './plans.js';
 import { initOperator, registerOperator, isOperator } from './operator.js';
 import { registerWebhook } from './billing-webhook.js';
+import { registerEdison } from './suite.js';
+import { initSuite } from './suite-store.js';
 import { registerBilling } from './billing.js';
 import { initBilling, isPaid, subscriptionFor } from './billing-store.js';
 import { toneById } from '../src/catalog.js';
@@ -22,7 +24,7 @@ const editorTools = readFileSync(new URL('./editor-tools.js', import.meta.url), 
 const day = 86400000;
 const cookie = 'radio_station_session';
 const cookieOpts = { httpOnly: true, sameSite: 'lax', path: '/' };
-const css = ['studio.css','billing.css'].map(file=>readFileSync(new URL(file,import.meta.url),'utf8')).join('\n');
+const css = ['studio.css','billing.css','suite.css'].map(file=>readFileSync(new URL(file,import.meta.url),'utf8')).join('\n');
 function reject(status, message) { throw Object.assign(new Error(message), { status }); }
 function value(body, key, limit, optional = false) {
   const v = typeof body?.[key] === 'string' ? body[key].trim() : '';
@@ -44,13 +46,15 @@ async function hashPassword(password) {
 export function createApp({ db, origin, writeScripts, renderVoice, sendReset, billing=null }) {
   initTeam(db);
   initBilling(db);
+  initSuite(db);
   initPlans(db);
   initOperator(db);
   const app = express();
   const secure = new URL(origin).protocol === 'https:';
   const attempts = new Map();
   app.disable('x-powered-by');
-  // Stripe sends signed raw JSON without a browser origin or login cookie.
+  // Both server integrations authenticate the original request body independently of browser sessions.
+  registerEdison(app,db);
   const refreshPayments = registerWebhook(app,db,billing);
   app.use((req, res, next) => {
     const stripeHosts = billing && /^\/billing\/?$/i.test(req.path) ? ' https://checkout.stripe.com https://billing.stripe.com' : '';

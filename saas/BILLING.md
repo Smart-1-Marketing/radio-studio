@@ -1,5 +1,7 @@
 # Stripe setup for Radio Studio workspaces
 
+For Smart 1 Suite billing use the [EDISON setup](SUITE.md). The settings below apply only to unlinked workspaces.
+
 The workspace service runs with `npm run saas`. The original commercial builder has a separate entry point. Keep `RADIO_STRIPE_MODE=off` for manual approvals. A blank or missing mode has the same effect.
 
 ## Prepare Stripe

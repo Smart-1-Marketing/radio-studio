@@ -1,0 +1,11 @@
+.suite-sync { display: flex; flex-wrap: wrap; gap: .65rem 1rem; align-items: center; justify-content: space-between; }
+.suite-sync strong,.suite-admin.connected summary { color: #21543c; }
+.suite-sync a { font-size: .9rem; font-weight: 650; }
+.suite-admin { background: #eef2f3; border-radius: .65rem; padding: .45rem .9rem; font-size: .9rem; }
+.suite-admin.connected { background: #e8f2ef; }
+.suite-admin[open] { padding-bottom: 1rem; }
+.suite-admin label { display: flex; align-items: start; gap: .5rem; }
+.suite-admin input[type=checkbox] { margin: .15rem 0 0; width: 1.1rem; height: 1.1rem; flex-shrink: 0; accent-color: #21543c; }
+.suite-admin .disconnect { background: #842c21; border-color: #842c21; }
+.suite-admin .disconnect:hover { background: #681f16; }
+.suite-code { font-family: var(--mono); overflow-wrap: anywhere; }

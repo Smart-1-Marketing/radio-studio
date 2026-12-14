@@ -1,5 +1,7 @@
 import { issueInvite, transaction } from './db.js';
 import { approveRequest, audioLimit, dailyLimit, packSize, usageSnapshot } from './plans.js';
+import { billingCustomer } from './billing-store.js';
+import { createPairing, disconnectSuite, suiteLink } from './suite-store.js';
 import { esc, page } from './views.js';
 
 export function initOperator(db) {
@@ -40,6 +42,33 @@ export function isOperator(db, station) {
     .get(station.id,station.email));
 }
 
+function connection(db,id,requests) {
+  const link = suiteLink(db,id);
+  if (link) return `<details class="suite-admin connected">
+    <summary>EDISON connected · Smart 1 Suite</summary>
+    <p>${esc(link.email)}<small>${link.syncedAt?'Last sync · '+new Date(link.syncedAt).toUTCString():'Waiting for the first sync'}</small></p>
+    <form action="/admin/suite/pair" method="post">
+      <input type="hidden" name="repair" value="yes">
+      <p>If sync stops after an EDISON security change, reconnect the same Suite contact. Existing payments stay linked.</p>
+      <button name="station" value="${id}">Create reconnection code</button>
+    </form>
+    <p>Disconnecting stops sync and leaves past payments in place. Settle open checkouts and end any subscription in Smart 1 Suite first.</p>
+    <form action="/admin/suite/disconnect" method="post">
+      <label><input type="checkbox" name="confirm" value="yes" required>Disconnect workspace #${id} from EDISON and Smart 1 Suite</label>
+      <button class="disconnect" name="station" value="${id}">Disconnect workspace</button>
+    </form>
+  </details>`;
+  const blocked = billingCustomer(db,id) ? 'This workspace already has a Stripe billing account.'
+    : requests.some(r => r.station===id) ? 'Resolve all pending requests before connecting.' : '';
+  return `<details class="suite-admin">
+    <summary>Connect EDISON and Smart 1 Suite</summary>
+    ${blocked?`<small>${blocked}</small>`:`<p>Verify the owner’s identity independently before pairing. EDISON will sync billing and workspace usage with this account.</p>
+      <form action="/admin/suite/pair" method="post">
+        <button name="station" value="${id}">Create pairing code</button>
+      </form>`}
+  </details>`;
+}
+
 function dashboard(db,station,result) {
   const now = Date.now();
   const accounts = db.prepare('SELECT id,name,email FROM stations ORDER BY name COLLATE NOCASE').all();
@@ -52,6 +81,7 @@ function dashboard(db,station,result) {
   const expired = ends => ends !== null && ends <= now;
   return page('Studio admin',`
     ${result==='approved'?'<p role="status" class="notice">Request approved.</p>':
+      result==='disconnected'?'<p role="status" class="notice">Workspace disconnected from EDISON and Smart 1 Suite.</p>':
       result==='closed'?'<p role="status" class="notice">This request is no longer pending.</p>':''}
     <section><div class="section-heading"><h2>Pending requests</h2><span class="counter">${requests.length}</span></div>
       ${requests.length ? `<p>Approvals take effect immediately. Activation removes the trial end date. No payment is collected.</p>
@@ -76,7 +106,8 @@ function dashboard(db,station,result) {
           <small>Team size · ${people} · Clients · ${clients} · Spots and versions · ${spots} · Recordings · ${recordings}</small>
           <small>Script batches · ${writing.used} today · ${writing.extra} extra left</small>
           <small>Voice attempts · ${render.used} today · ${render.extra} extra left</small>
-          <small>Audio · ${(audioBytes/1048576).toFixed(1)} of ${audioLimit/1048576} MiB</small></li>`;
+          <small>Audio · ${(audioBytes/1048576).toFixed(1)} of ${audioLimit/1048576} MiB</small>
+          ${connection(db,s.id,requests)}</li>`;
       }).join('')}</ul>
     </section>`,station);
 }
@@ -87,6 +118,28 @@ export function registerOperator(app,db,origin='') {
     next();
   });
   app.get('/admin',(req,res) => res.send(dashboard(db,req.station,req.query.result)));
+  app.post('/admin/suite/pair',(req,res) => {
+    const id = req.body?.station;
+    if (!validId(id)) return res.sendStatus(400);
+    const owner = db.prepare('SELECT id,name,email FROM stations WHERE id=?').get(id);
+    if (!owner) return res.sendStatus(404);
+    const code = createPairing(db,owner.id,req.body.repair==='yes');
+    res.send(page('Connect to EDISON',`<section>
+      <h2>${esc(owner.name)} · #${owner.id}</h2>
+      <p>Verify the owner’s identity independently. A matching email address alone is insufficient.</p>
+      <p>Open <a href="https://smart1.agency/tools/subscriptions/#radio-studio" target="_blank" rel="noopener noreferrer">EDISON subscriptions</a> and enter the owner email <strong>${esc(owner.email)}</strong> and the code below.</p>
+      <p>Keep this code private. It appears once and expires in 10 minutes. Enter it only in EDISON.</p>
+      <label>Pairing code<textarea id="review-link" class="suite-code" rows="3" readonly spellcheck="false" autocomplete="off">${esc(code)}</textarea></label>
+      <button id="copy-link" data-label="Pairing code" type="button">Copy pairing code</button><span id="copy-status" role="status"></span>
+      <script defer src="/editor-tools.js"></script>
+    </section><p><a href="/admin">Back to Studio admin</a></p>`,req.station));
+  });
+  app.post('/admin/suite/disconnect',(req,res) => {
+    const id = req.body?.station;
+    if (!validId(id) || req.body.confirm!=='yes') return res.sendStatus(400);
+    disconnectSuite(db,Number(id));
+    res.redirect(303,'/admin?result=disconnected');
+  });
   app.post('/admin/approve',(req,res) => {
     const id = req.body?.request;
     if (!validId(id)) return res.sendStatus(400);
