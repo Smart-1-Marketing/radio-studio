@@ -52,6 +52,7 @@ function connection(db,id,requests) {
       <p>If sync stops after an EDISON security change, reconnect the same Suite contact. Existing payments stay linked.</p>
       <button name="station" value="${id}">Create reconnection code</button>
     </form>
+    <p>Reconnecting or disconnecting ends EDISON sign-ins and clears personal links. Radio Studio passwords still work.</p>
     <p>Disconnecting stops sync and leaves past payments in place. Settle open checkouts and end any subscription in Smart 1 Suite first.</p>
     <form action="/admin/suite/disconnect" method="post">
       <label><input type="checkbox" name="confirm" value="yes" required>Disconnect workspace #${id} from EDISON and Smart 1 Suite</label>

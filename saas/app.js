@@ -14,6 +14,7 @@ import { initPlans, registerPlans, quotaNotice, reserveUsage, startTrial, trialE
 import { initOperator, registerOperator, isOperator } from './operator.js';
 import { registerWebhook } from './billing-webhook.js';
 import { registerEdison } from './suite.js';
+import { edisonIssuer, edisonStatus, registerEdisonLink, registerEdisonLogin } from './edison-sso.js';
 import { initSuite } from './suite-store.js';
 import { registerBilling } from './billing.js';
 import { initBilling, isPaid, subscriptionFor } from './billing-store.js';
@@ -43,7 +44,7 @@ async function hashPassword(password) {
   return {salt,verifier:(await derive(password,salt,64)).toString('hex')};
 }
 
-export function createApp({ db, origin, writeScripts, renderVoice, sendReset, billing=null }) {
+export function createApp({ db, origin, writeScripts, renderVoice, sendReset, billing=null, edisonFetch }) {
   initTeam(db);
   initBilling(db);
   initSuite(db);
@@ -58,9 +59,10 @@ export function createApp({ db, origin, writeScripts, renderVoice, sendReset, bi
   const refreshPayments = registerWebhook(app,db,billing);
   app.use((req, res, next) => {
     const stripeHosts = billing && /^\/billing\/?$/i.test(req.path) ? ' https://checkout.stripe.com https://billing.stripe.com' : '';
+    const edisonHost = /^\/(login|security)\/?$/i.test(req.path) && edisonStatus(db,null,origin) ? ' '+edisonIssuer : '';
     res.set({'Cache-Control':'no-store','Referrer-Policy':'strict-origin',
       'X-Content-Type-Options':'nosniff',
-      'Content-Security-Policy':"default-src 'none'; style-src 'self'; media-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'"+stripeHosts+"; base-uri 'none'; frame-ancestors 'none'"});
+      'Content-Security-Policy':"default-src 'none'; style-src 'self'; media-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'"+stripeHosts+edisonHost+"; base-uri 'none'; frame-ancestors 'none'"});
     if (req.method === 'POST' && req.headers.origin !== origin) return res.sendStatus(403);
     next();
   });
@@ -69,18 +71,29 @@ export function createApp({ db, origin, writeScripts, renderVoice, sendReset, bi
   app.get('/healthz', (req, res) => res.json({ ok: db.prepare('SELECT 1 AS ok').get().ok === 1 }));
   publicReviews(app, db);
   app.get('/join', (req, res) => res.send(access(true)));
-  app.get('/login', (req, res) => res.send(access(false)));
+  app.get('/login', (req, res) => res.send(access(false,{
+    edison:Boolean(edisonStatus(db,null,origin)),
+    failed:req.query.edison==='failed',unlinked:req.query.edison==='unlinked'
+  })));
 
-  function signIn(res,station,member=null,login) {
+  // Call within the transaction that verifies the sign-in method.
+  function createSession(station,member,maxAge) {
     const raw = token();
     const hash = digest(raw);
-    transaction(db,() => {
+    db.prepare('DELETE FROM sessions WHERE expires <= ?').run(Date.now());
+    db.prepare('INSERT INTO sessions VALUES (?,?,?)').run(hash, station, Date.now()+maxAge);
+    if (member!==null) db.prepare('INSERT INTO member_sessions VALUES (?,?)').run(hash,member);
+    return {raw,hash,maxAge};
+  }
+  function sendSession(res,{raw,maxAge}) {
+    res.cookie(cookie,raw,{...cookieOpts,secure,maxAge}).redirect(303,'/');
+  }
+  function signIn(res,station,member=null,login) {
+    const session = transaction(db,() => {
       if (login && account(db,login.email)?.verifier!==login.verifier) reject(401,'Sign in again with your current password.');
-      db.prepare('DELETE FROM sessions WHERE expires <= ?').run(Date.now());
-      db.prepare('INSERT INTO sessions VALUES (?,?,?)').run(hash, station, Date.now()+7*day);
-      if (member!==null) db.prepare('INSERT INTO member_sessions VALUES (?,?)').run(hash,member);
+      return createSession(station,member,7*day);
     });
-    res.cookie(cookie, raw, { ...cookieOpts, secure, maxAge:7*day }).redirect(303, '/');
+    sendSession(res,session);
   }
   const asyncRoute = fn => (req, res, next) => Promise.resolve(fn(req,res)).catch(next);
   const auth = {db,origin,signIn,hashPassword,validEmail,asyncRoute,sendReset};
@@ -121,13 +134,21 @@ export function createApp({ db, origin, writeScripts, renderVoice, sendReset, bi
   app.use((req,res,next) => {
     const raw = /(?:^|;\s*)radio_station_session=([0-9a-f]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
     req.sessionHash = digest(raw || '');
+    next();
+  });
+  function sessionStation(hash) {
     const station = db.prepare(`SELECT s.id,s.name,COALESCE(m.email,s.email) AS email,ms.member AS memberId
       FROM sessions a JOIN stations s ON s.id=a.station
       LEFT JOIN member_sessions ms ON ms.hash=a.hash
       LEFT JOIN members m ON m.id=ms.member AND m.station=s.id
-      WHERE a.hash=? AND a.expires>? AND (ms.member IS NULL OR m.id IS NOT NULL)`).get(req.sessionHash,Date.now());
+      WHERE a.hash=? AND a.expires>? AND (ms.member IS NULL OR m.id IS NOT NULL)`).get(hash,Date.now());
+    if (station) station.role = station.memberId===null ? 'owner' : 'member';
+    return station;
+  }
+  registerEdisonLogin(app,{...auth,edisonFetch,sessionStation,createSession,sendSession});
+  app.use((req,res,next) => {
+    const station = sessionStation(req.sessionHash);
     if (!station) return res.redirect(303,'/login');
-    station.role = station.memberId===null ? 'owner' : 'member';
     station.subscription = subscriptionFor(db,station.id);
     station.trialEnds = isPaid(station.subscription) ? null : trialEnds(db,station.id);
     station.expired = station.trialEnds!==null && station.trialEnds<=Date.now();
@@ -140,7 +161,8 @@ export function createApp({ db, origin, writeScripts, renderVoice, sendReset, bi
     res.clearCookie(cookie,{...cookieOpts,secure}).redirect(303,'/login');
   });
   app.get('/editor-tools.js',(req,res) => res.type('js').send(editorTools));
-  registerSecurity(app,auth);
+  registerSecurity(app,{...auth,edisonStatus});
+  registerEdisonLink(app,{...auth,sessionStation,clearSession:res=>res.clearCookie(cookie,{...cookieOpts,secure})});
   registerTeam(app,auth);
   const paymentOptions = {db,origin,billing,asyncRoute,writing:Boolean(writeScripts),render:Boolean(renderVoice)};
   registerBilling(app,{...paymentOptions,refreshPayments});
@@ -236,6 +258,10 @@ export function createApp({ db, origin, writeScripts, renderVoice, sendReset, bi
   }));
   app.use((err,req,res,next) => {
     const status = err.status || 500;
+    if (req.path.startsWith('/sso/edison/')) {
+      const back = req.station ? '<a href="/security#edison">Back to Security</a>' : '<a href="/login">Back to sign in</a>';
+      return res.status(status).send(page('EDISON sign-in',`<p role="alert">${esc(status<500 ? err.message : 'Please try again in a moment.')}</p>${back}`,req.station));
+    }
     res.status(status).send(page('Radio Studio',`<p>${esc(status<500 || status===502 || status===503 ? err.message : 'Unable to save your work. Try again.')}</p>${req.station?.role==='owner' && req.path.startsWith('/billing')?'<p><a href="/billing">Back to Billing</a></p>':''}${req.station && (status===429 || req.station.expired)?'<p><a href="/usage">Check usage and access</a></p>':''}<a href="/">Return to workspace</a>`,req.station));
   });
   return app;
