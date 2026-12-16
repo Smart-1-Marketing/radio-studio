@@ -1,3 +1,4 @@
+import { statfsSync } from 'node:fs';
 import { transaction } from './db.js';
 import { isPaid, openOrder, suiteLink, subscriptionFor, canSubscribe } from './billing-store.js';
 import { esc, page } from './views.js';
@@ -49,6 +50,21 @@ export function audioBytes(db,station,exceptSpot=null) {
   return db.prepare(`SELECT COALESCE(sum(length(audio)),0) AS used FROM takes
     JOIN spots ON spots.id=takes.spot WHERE station=? AND spot IS NOT ?`).get(station,exceptSpot).used;
 }
+// One pilot volume is shared by all stations. Leave room for the SQLite
+// write-ahead log, checkpoint and non-audio work even below individual limits.
+export function volumeFree(db) {
+  const file = db.location();
+  if (!file) return Infinity;
+  const {bavail,bsize} = statfsSync(file);
+  return bavail*bsize;
+}
+export function requireAudioSpace(db,station,spot,bytes,free=volumeFree(db)) {
+  if (audioBytes(db,station,spot)+bytes>audioLimit)
+    fail(409,'This take exceeds the workspace storage limit. Check Usage or try a smaller recording.');
+  if (free<64*1024*1024+2*bytes)
+    fail(503,'Studio storage is low. Contact the studio operator and save a local copy.');
+}
+
 export function usageSnapshot(db,station,now=Date.now()) {
   const counts = db.prepare(`SELECT
     (SELECT count(*)+1 FROM members WHERE station=?) AS people,

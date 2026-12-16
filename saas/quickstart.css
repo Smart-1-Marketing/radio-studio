@@ -1,0 +1,94 @@
+#quickstart [hidden], #quickstart[hidden] { display: none; }
+fieldset#quickstart { padding: 0; margin-inline: 0; border: none; min-width: 0; }
+.demo-actions { display: flex; gap: .6rem; margin-bottom: .8rem; flex-wrap: wrap; }
+.demo-actions button { flex: 1 0 auto; border-color: #82989f; background: transparent; }
+.demo-actions button:hover:enabled { background: #37535f; }
+#demo-result:not(:empty) { margin-bottom: .8rem; color: #9feada; }
+.start-heading, .start-title, .start-readout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem 1rem;
+  flex-wrap: wrap;
+}
+.start-heading h1 { margin: 0; }
+.start-heading a, #quickstart .link { font-size: .88rem; font-weight: 650; }
+#quickstart {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  gap: 1rem;
+  margin-top: 1.5rem;
+}
+#quickstart section { min-width: 0; margin: 0; padding: clamp(1.15rem, 2.5vw, 1.85rem); }
+#quickstart .link { padding: .5rem 0; color: #245a66; text-decoration: underline; text-underline-offset: .18em; }
+#quickstart .link:hover { color: #84441d; background: transparent; }
+#quickstart :is(input, select, textarea) { font-size: 1rem; }
+#quickstart select { text-overflow: ellipsis; }
+#quickstart details > label { margin: .5rem 0 0; }
+#quickstart label:has(+ details) { margin-bottom: 0; }
+.start-title { margin-bottom: 1.25rem; min-height: 2.4rem; }
+.start-title h2 { margin: 0; display: inline-flex; align-items: center; gap: .65rem; }
+.start-title h2 span {
+  background: #fbe1ca;
+  color: #783618;
+  padding: .48rem .6rem;
+  border-radius: .6rem;
+  font: 750 .85rem/1 var(--mono);
+  letter-spacing: .02em;
+}
+.start-optional { font-weight: 450; color: var(--muted); }
+#start-notes { margin: -.65rem 0 .6rem; }
+#quickstart .start-copy { background: #193342; color: var(--paper); border: none; }
+.start-copy h2 span { background: #325554; color: #9feada; }
+.start-wave {
+  width: 6rem;
+  height: 2rem;
+  background: repeating-linear-gradient(90deg, #9feada 0 3%, transparent 3% 6%);
+  clip-path: polygon(0 43%,10% 25%,19% 35%,28% 5%,34% 26%,40% 16%,51% 38%,59% 4%,66% 13%,74% 35%,85% 26%,100% 46%,100% 54%,85% 74%,74% 65%,66% 87%,59% 96%,51% 62%,40% 84%,34% 74%,28% 95%,19% 65%,10% 75%,0 57%);
+}
+.start-copy fieldset { padding: 0; border: none; margin: 0 0 1rem; min-width: 0; }
+.start-copy legend { padding: 0; font-weight: 670; font-size: .92rem; margin-bottom: .6rem; }
+.start-tones { display: grid; grid-template-columns: auto auto auto auto; gap: .42rem; }
+.start-tones label { position: relative; margin: 0; cursor: pointer; }
+.start-tones input { position: absolute; opacity: 0; margin: 0; width: 1px; height: 1px; padding: 0; }
+.start-tones span {
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  min-height: 44px;
+  font-size: .85rem;
+  padding: 0 .4rem;
+  border: 1px solid #82989f;
+}
+.start-tones label:hover span { background: #37535f; }
+.start-tones input:focus-visible + span { outline: 3px solid #fffefa; outline-offset: 2px; }
+.start-tones input:checked + span { color: #193342; background: #9feada; border-color: #9feada; }
+.start-copy > label { margin-bottom: 0; }
+.start-copy textarea { border: 0; color: var(--ink); padding: .9rem 1rem; }
+.start-copy textarea:focus-visible, #quickstart .start-copy button:focus-visible { outline-color: #9feada; }
+.start-copy small, .start-copy .timing { color: #cee1e7; }
+.start-copy small { text-align: center; }
+.start-readout { margin: .25rem 0 1.15rem; min-height: 1.85rem; }
+#quickstart #start-reset { color: #9feada; padding: .25rem 0; }
+#quickstart #start-reset:hover { color: white; }
+#start-stale { color: #ffbd8f; margin-bottom: 1rem; }
+.start-copy .button { width: 100%; margin-bottom: .65rem; font-size: 1rem; min-height: 3.25rem; }
+@media (min-width: 771px) and (max-height: 830px) {
+  main:has(#quickstart) { padding-block: 1.35rem; }
+  .start-heading h1 { font-size: 2.7rem; }
+  .start-title { margin-bottom: .8rem; }
+  #quickstart section { padding-block: 1.25rem; }
+  #quickstart .start-copy textarea { min-height: 9rem; height: 10.75rem; }
+}
+@media (max-width: 925px) {
+  .start-tones { grid-template-columns: repeat(2,minmax(0,1fr)); }
+}
+@media (max-width: 770px) {
+  #quickstart { grid-template-columns: minmax(0,1fr); }
+  .start-copy textarea { min-height: 11rem; }
+}
+@media (max-width: 385px) {
+  .start-wave { display: none; }
+  .start-tones { grid-template-columns: auto auto; }
+  #quickstart section { padding-inline: 1rem; }
+}

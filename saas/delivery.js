@@ -2,7 +2,7 @@ import express from 'express';
 import { readFileSync } from 'node:fs';
 import { esc, page } from './views.js';
 import { versionFields } from './revisions.js';
-import { reserveUsage, audioLimit, audioBytes } from './plans.js';
+import { reserveUsage, requireAudioSpace, isExpired } from './plans.js';
 import { transaction, token } from './db.js';
 
 const limit = 12 * 1024 * 1024;
@@ -11,7 +11,7 @@ const clientJs = readFileSync(new URL('./record.js', import.meta.url), 'utf8');
 function fail(status, message) { throw Object.assign(new Error(message), {status}); }
 
 // Restrict uploads to uncompressed PCM WAV, including files with extra RIFF chunks.
-function validWav(bytes) {
+export function validWav(bytes) {
   if (!Buffer.isBuffer(bytes) || bytes.length < 44 || bytes.toString('ascii',0,4)!=='RIFF' ||
       bytes.readUInt32LE(4)!==bytes.length-8 || bytes.toString('ascii',8,12)!=='WAVE') return false;
   let align = 0;
@@ -39,32 +39,75 @@ function validWav(bytes) {
 function controls(spot, take) {
   return `<input type="hidden" name="version" value="${spot.version}"><input type="hidden" name="take" value="${take?.id || ''}">`;
 }
+export function recorder(spot,path,current,canRender,take,snap=false,consent='') {
+  const action = esc(path+'/audio');
+  const save = snap ? 'Send recording' : take ? 'Replace saved recording' : 'Save microphone take';
+  const filename = snap ? 'my-recording.wav' : 'spot-'+spot.id+'-take.wav';
+  return `<fieldset id="record-actions" aria-label="Record audio"${snap?' data-snap':''}>
+    <div class="mic-deck">
+      <details id="prompter"${snap?' open':''}><summary>Read along</summary>
+        <p tabindex="0" class="copy">${esc(spot.script)}</p>
+      </details>
+      <div class="mic-bar">
+        <button type="button" id="record" class="button light" disabled>Record with microphone</button>
+        <span class="mic-clock"><span id="record-time" role="timer" aria-label="Elapsed time">0:00</span> / 1:30</span>
+      </div>
+      <meter hidden aria-label="Microphone level" min="0" max="1" value="0"></meter>
+      <p id="record-status" role="status">Preview or redo your take before ${snap?'sending':'saving'}.</p>
+      <noscript>Turn on JavaScript to record audio.</noscript>
+    </div>
+    <div id="record-preview" hidden>
+      <h3>Listen to your take</h3>
+      <audio controls preload="metadata" aria-label="Unsaved microphone take"></audio>
+      ${snap ? consent : ''}
+      <div class="take-actions">
+        <button type="button" id="save-take">${save}</button>
+        <button type="button" id="discard-take">Discard take</button>
+        <a id="download-take" download="${filename}">Download WAV</a>
+      </div>
+    </div>
+    ${snap ? `<form id="upload" method="post" action="${action}" hidden>${current}</form>` :
+    `<details id="record-options"><summary>More options · Upload WAV${canRender?' or use AI voice':''}</summary>
+      ${canRender ? `<form method="post" action="${path}/render">${current}
+        <button>${take?'Replace with AI voice':'Create AI voiceover'}</button>
+        <small>Uses one AI voice attempt.</small></form>` : ''}
+      <form id="upload" method="post" action="${action}">${current}
+        <label>Upload a PCM WAV (up to 12 MiB)<input type="file" accept=".wav,audio/wav" required></label>
+        <button disabled>${take?'Replace with uploaded take':'Save uploaded take'}</button>
+      </form>
+    </details>`}
+  </fieldset><script defer src="/record.js"></script>`;
+}
+
+function protectedTake(take) {
+  return take?.decision==='approved' || (take?.review && take.expires>Date.now());
+}
+
 export function audioPanel(db,spot,origin,canRender,expired=false) {
   if (expired && !spot.script) return '';
-  if (!spot.script) return '<section><h2>Audio</h2><p>Save your script to record a take.</p></section>';
+  if (!spot.script) return '<section id="recording"><h2>Audio</h2><p>Save your script to record a take.</p></section>';
   const take = db.prepare('SELECT id,review,expires,decision,note FROM takes WHERE spot=?').get(spot.id);
   const current = controls(spot,take);
   const path = '/spots/'+spot.id;
   const shared = take?.review && take.expires>Date.now();
   const link = shared ? esc(origin+'/review/'+take.review) : '';
-  const player = take ? `<audio controls preload="metadata" src="${path}/audio"></audio>
+  const player = take ? `<audio aria-label="Saved recording" controls preload="metadata" src="${path}/audio"></audio>
     <a href="${path}/audio?download=1" download>Download recording</a>` : '';
-  if (expired) return take ? `<section><h2>Recording</h2>
+  if (expired) return take ? `<section id="recording"><h2>Recording</h2>
     ${player}
     ${shared ? `<p>Review link open until ${new Date(take.expires).toUTCString()}.</p>
       <a href="${link}">Open client review</a>
       <form method="post" action="${path}/revoke">${current}<input type="hidden" name="review" value="${take.review}"><button>Close review link</button></form>` : ''}
     </section>` : '';
-  return `<section><h2>Audio</h2>
+  return `<section id="recording"><h2>${take?'Saved recording':'Record your spot'}</h2>
     ${player}
-    ${shared ? `<form method="post" action="${path}/versions">${versionFields(spot)}
-      <button>Record a new version</button></form>` : `    ${canRender ? `<form method="post" action="${path}/render">${current}<button>${take?'Replace with AI voice':'Create AI voiceover'}</button></form>` : ''}
-    <form id="upload" action="${path}/audio">${current}
-    <label>Upload a PCM WAV (up to 12 MiB)<input type="file" accept=".wav,audio/wav" required></label>
-    <button>Save uploaded take</button></form>
-    <button type="button" id="record">Record with microphone</button><p id="record-status" role="status"></p>
-    <script defer src="/record.js"></script>`}</section>
-    ${take ? `<section><h2>Client review</h2>${shared ? `
+    ${take ? `<form method="post" action="${path}/versions">${versionFields(spot)}
+      <button>Record a new version</button>
+      <small>Keep this take and record another with the same script.</small></form>` : ''}
+    ${protectedTake(take) ? '' : take ? `<details><summary>Replace this recording</summary>
+      <p>Saving another take here will replace the current recording.</p>
+      ${recorder(spot,path,current,canRender,take)}</details>` : recorder(spot,path,current,canRender,take)}</section>
+    ${take ? `<section id="client-review"><h2>Client review</h2>${shared ? `
       <p>${take.decision==='approved'?'Approved for download':take.decision==='changes'?'Changes requested':'Awaiting client review'}</p>
       ${take.note?`<p class="copy">${esc(take.note)}</p>`:''}
       <label>Share this review link<input id="review-link" readonly value="${link}"></label>
@@ -124,21 +167,25 @@ export function publicReviews(app,db) {
 }
 
 const workletJs = readFileSync(new URL('./microphone.js', import.meta.url),'utf8');
-export function stationAudio(app,db,renderVoice) {
+export function registerMicrophone(app) {
   app.get('/record.js',(req,res)=>res.type('js').send(clientJs));
   app.get('/microphone.js',(req,res)=>res.type('js').send(workletJs));
+}
 
-  function current(req,form) {
+export function stationAudio(app,db,renderVoice) {
+  function current(req,form,replacing=false) {
     const spot = db.prepare('SELECT script,version FROM spots WHERE station=? AND id=?').get(req.station.id,req.spot.id);
-    const take = db.prepare('SELECT id FROM takes WHERE spot=?').get(req.spot.id);
+    const take = db.prepare('SELECT id,review,expires,decision FROM takes WHERE spot=?').get(req.spot.id);
     if (!spot?.script || String(spot.version)!==form.version || (take?.id || '')!==form.take)
       fail(409,'The script or recording has changed. Reopen the spot before continuing.');
+    if (replacing && protectedTake(take))
+      fail(409,'This recording is shared or approved. Start a new version to keep both takes.');
     return spot;
   }
   function save(req,form,bytes,mime) {
-    current(req,form);
-    if (audioBytes(db,req.station.id,req.spot.id)+bytes.length>audioLimit)
-      fail(409,'This take exceeds the workspace storage limit. Check Usage or try a smaller recording.');
+    current(req,form,true);
+    if (isExpired(db,req.station.id)) fail(403,'Workspace access is paused.');
+    requireAudioSpace(db,req.station.id,req.spot.id,bytes.length);
     db.prepare('INSERT OR REPLACE INTO takes(spot,id,version,mime,audio) VALUES (?,?,?,?,?)').run(req.spot.id,token(),req.spot.version,mime,bytes);
     db.prepare('DELETE FROM render_jobs WHERE spot=?').run(req.spot.id);
   }
@@ -157,7 +204,7 @@ export function stationAudio(app,db,renderVoice) {
     try {
       if (!renderVoice) fail(503,'AI voice is unavailable. Record or upload a take.');
       const spot = transaction(db,() => {
-        const saved = current(req,req.body);
+        const saved = current(req,req.body,true);
         const now = Date.now();
         const job = db.prepare('INSERT INTO render_jobs VALUES (?,?,?) ON CONFLICT(spot) DO UPDATE SET claim=excluded.claim,expires=excluded.expires WHERE expires<=?').run(req.spot.id,claim,now+300000,now);
         if (!job.changes) fail(409,'A recording is already being generated.');
