@@ -23,13 +23,21 @@ export function page(title, body, station, {library=false}={}) {
   <main class="${library?'workspace':'inner-page'}">${trial || reminder ? '<div class="account-status">'+trial+reminder+'</div>' : ''}
   ${library?'':'<h1>'+esc(title)+'</h1>'}${body}</main></body></html>`;
 }
-export function access(join) {
+export function access(join, {edison=false,failed=false,unlinked=false}={}) {
   const title = join ? 'Set up your workspace' : 'Sign in';
-  return page(title, `<section>${join?'<p>Your 15-day workspace trial starts when you sign up. No card or automatic charge.</p>':''}<form action="/${join ? 'join' : 'login'}" method="post">
+  const message = failed
+    ? '<p role="alert" class="sign-in-error">EDISON sign-in didn’t finish. Sign in with your Radio Studio password and check your link in Security.</p>'
+    : unlinked ? '<p role="status" class="notice">EDISON disconnected. Sign in with your Radio Studio password.</p>' : '';
+  const alternate = !join && edison ? `
+    <form action="/sso/edison/start" method="post" class="edison-login">
+      <button class="button light">Continue with EDISON</button>
+      <small>For linked staff accounts. To link yours, sign in with your password and open Security.</small>
+    </form>` : '';
+  return page(title, `${message}<section>${join?'<p>Your 15-day workspace trial starts when you sign up. No card or automatic charge.</p>':''}<form action="/${join ? 'join' : 'login'}" method="post">
     ${join ? field('Invitation code', 'invite', 'password') + field('Station or company name', 'name', 'text', 'maxlength="120"') : ''}
     ${field('Email', 'email', 'email', 'autocomplete="username" maxlength="254"')}
     ${field(join ? 'Password (12 characters or more)' : 'Password', 'password','password', join ? 'minlength="12" autocomplete="new-password"' : 'autocomplete="current-password"')}
-    <button>${join ? 'Create workspace' : title}</button></form></section>
+    <button>${join ? 'Create workspace' : title}</button></form>${alternate}</section>
     ${join?'':'<p><a href="/forgot-password">Forgot password?</a></p>'}
     <p><a href="/${join ? 'login' : 'join'}">${join ? 'Already registered? Sign in' : 'Have an invitation? Create your workspace'}</a></p>`);
 }

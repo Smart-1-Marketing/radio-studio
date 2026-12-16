@@ -22,6 +22,9 @@ export function initSuite(db) {
       location TEXT NOT NULL, contact TEXT NOT NULL, email TEXT NOT NULL, offers TEXT NOT NULL,
       syncedAt INTEGER NOT NULL, lastRead INTEGER NOT NULL, nonce TEXT, requested TEXT, readAt INTEGER, UNIQUE(location,contact)
     );
+    CREATE TABLE IF NOT EXISTS edison_capabilities(
+      station INTEGER PRIMARY KEY REFERENCES suite_links(station) ON DELETE CASCADE
+    );
     CREATE TABLE IF NOT EXISTS suite_orders(
       id TEXT PRIMARY KEY, station INTEGER NOT NULL REFERENCES stations(id), association TEXT NOT NULL,
       kind TEXT NOT NULL CHECK(kind IN ('subscription','writing','render')),

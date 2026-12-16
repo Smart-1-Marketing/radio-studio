@@ -8,6 +8,12 @@ import { apply, fail, hex, offersFor, pair, snapshot, startCheckout, suiteLink, 
 import { suitePage } from './suite-view.js';
 import { esc, page } from './views.js';
 
+export function edisonAvailable(db,stationId) {
+  return Boolean(stationId===undefined
+    ? db.prepare('SELECT 1 FROM edison_capabilities LIMIT 1').get()
+    : db.prepare('SELECT 1 FROM edison_capabilities WHERE station=?').get(stationId));
+}
+
 function exchange(db,raw,signature) {
   const data = JSON.parse(raw.toString('utf8'));
   const now = Date.now();
@@ -31,6 +37,13 @@ function exchange(db,raw,signature) {
     let result;
     if (data.op==='read') result = snapshot(db,link,data,now);
     if (data.op==='apply') apply(db,link,data,now);
+    // Only a successful, signed pairing or fresh catalog sync advertises sign-in.
+    // Rolling back the provider also revokes any dependent sign-in links.
+    if (data.op==='pair' || data.op==='read') {
+      if (data.edisonSignIn===true)
+        db.prepare('INSERT OR IGNORE INTO edison_capabilities(station) VALUES(?)').run(link.station);
+      else db.prepare('DELETE FROM edison_capabilities WHERE station=?').run(link.station);
+    }
     return {association:link.association,station:link.station,usage:usage(db,link.station,now),...result};
   });
 }

@@ -1,6 +1,6 @@
 # Connect Radio Studio to Smart 1 Suite through EDISON
 
-Radio Studio handles sign-in, team membership, commercials, trials and daily allowances. Smart 1 Suite hosts checkout and manages payments and cancellations. EDISON controls the offers, verifies Suite payments and shows aggregate workspace usage. The connection gives staff no Radio Studio session or access to client lists, scripts, review links or recordings.
+Radio Studio handles sign-in, team membership, commercials, trials and daily allowances. Smart 1 Suite hosts checkout and manages payments and cancellations. EDISON controls the offers, verifies Suite payments and shows aggregate workspace usage. Pairing alone gives staff no Radio Studio session or access to client lists, scripts, review links or recordings.
 
 ## Enable a pilot
 
@@ -15,6 +15,18 @@ Radio Studio handles sign-in, team membership, commercials, trials and daily all
 | `radio-studio-monthly` | Workspace production access | Monthly |
 | `radio-studio-writing` | Five additional script batches | Once |
 | `radio-studio-render` | Five additional voice attempts | Once |
+
+## Optional EDISON sign-in for staff
+
+An owner or teammate with an existing Radio Studio account and a personal EDISON account at the same email address can link them. A Smart 1 Suite billing contact, a shared EDISON login or an invitation alone cannot sign anyone in. Studio operators use their Radio Studio password.
+
+1. Sign in to Radio Studio with your password. Open **Security → EDISON sign-in**, confirm your Radio Studio password and select **Link EDISON account**.
+2. Check the email on the EDISON confirmation screen before continuing. Only approve links you started yourself. Return to **Security** to check the linked email.
+3. Sign out of Radio Studio. Choose **Continue with EDISON** and confirm the same account. Your existing workspace role, trial, usage and billing permissions still apply. Sign out of both apps on a shared device.
+
+EDISON shares a stable account identifier and your email only after approval. A one-minute code can be exchanged once, using a secret held by the browser that started the request. The Radio session lasts up to an hour. EDISON checks for suspension and forced sign-out at each exchange. To stop an existing session immediately, disconnect the personal link in **Security** or remove the teammate in **Team**. Resetting the Radio Studio password also clears the personal link. Your password still works if EDISON is unavailable.
+
+The option appears after the first signed pairing or sync that advertises sign-in. Both apps must use their configured production addresses. Local, preview and custom domains have no callback. No additional secrets are needed. Reconnecting the workspace, disconnecting it or rolling back the sign-in capability clears its personal links. Each person must opt in again.
 
 ## Verify a purchase
 

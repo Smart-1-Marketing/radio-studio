@@ -61,6 +61,11 @@ export function ownerRescue(db,station,email) {
   });
 }
 
+export async function passwordMatches(user,password) {
+  return Boolean(user && typeof password==='string' && password.length<=256 && /^[0-9a-f]{128}$/.test(user.verifier) &&
+    timingSafeEqual(await derive(password,user.salt,64),Buffer.from(user.verifier,'hex')));
+}
+
 function throttle(limit) {
   const attempts = new Map();
   return (req,res,next) => {
@@ -143,7 +148,26 @@ export function registerRecovery(app, {db, origin, hashPassword, validEmail, asy
   }));
 }
 
-function securityPage(station, member, hasCode, error='') {
+function edisonPanel(station,status,result) {
+  if (!status) return '';
+  const linked = status==='linked';
+  const feedback = result==='failed'
+    ? '<p role="alert" class="sign-in-error">We couldn’t complete that change. Check your Radio Studio password and use the same email in EDISON.</p>'
+    : result==='unlinked' && !linked ? '<p role="status" class="notice">EDISON disconnected. Your password still works.</p>'
+    : result==='linked' && linked ? '<p role="status" class="notice">Account linked. Next time, choose Continue with EDISON.</p>' : '';
+  return `<section id="edison">
+    <h2>EDISON sign-in</h2>${feedback}
+    <p>${linked ? 'Linked to' : 'Use a personal EDISON account with the same email as'} <strong>${esc(station.email)}</strong>.</p>
+    <p>${linked ? 'Disconnecting ends your EDISON sessions in Radio Studio. Your password and workspace access stay the same.' :
+      'Confirm your Radio Studio password here. You’ll approve the link in EDISON. You can still use your password anytime.'}</p>
+    <form method="post" action="/sso/edison/${linked?'unlink':'link'}">
+      <input type="hidden" name="username" autocomplete="username" value="${esc(station.email)}">
+      <label>Radio Studio password<input type="password" name="password" required autocomplete="current-password" maxlength="256"></label>
+      <button>${linked?'Disconnect EDISON':'Link EDISON account'}</button>
+    </form></section>`;
+}
+
+function securityPage(station, member, hasCode, error='', edison='') {
   return page(member ? 'Help a teammate sign in' : 'Account security', `
     <section><h2>${member ? 'Temporary reset code' : 'Backup recovery code'}</h2>
     ${error ? `<p role="alert">${esc(error)}</p>` : ''}
@@ -155,13 +179,15 @@ function securityPage(station, member, hasCode, error='') {
       ${member ? `<input type="hidden" name="member" value="${member.id}"><input type="hidden" name="recipient" value="${esc(member.email)}">` : ''}
       <label>Your current password for ${esc(station.email)}<input type="password" name="password" required autocomplete="current-password" maxlength="256"></label>
       <button>${member ? 'Create temporary code' : hasCode ? 'Replace backup code' : 'Create backup code'}</button>
-    </form></section>`,station);
+    </form></section>
+    ${edison}`,station);
 }
 
-export function registerSecurity(app, {db, origin, asyncRoute}) {
+export function registerSecurity(app, {db, origin, asyncRoute, edisonStatus}) {
   const lookup = (station,id) => station.role === 'owner' && typeof id === 'string' && /^\d+$/.test(id)
     && db.prepare('SELECT id,station,id AS member,email FROM members WHERE station=? AND id=?').get(station.id,id);
-  app.get('/security',(req,res) => res.send(securityPage(req.station,null,hasRecoveryCode(db,req.station))));
+  const panel = req => edisonPanel(req.station,edisonStatus(db,req.station,origin),req.query.edison);
+  app.get('/security',(req,res) => res.send(securityPage(req.station,null,hasRecoveryCode(db,req.station),'',panel(req))));
   app.get('/security/member',(req,res) => {
     const member = lookup(req.station,req.query.member);
     if (!member) return res.sendStatus(404);
@@ -175,10 +201,9 @@ export function registerSecurity(app, {db, origin, asyncRoute}) {
     if (rescue && (!member || member.email !== req.body.recipient)) return res.sendStatus(404);
     const password = req.body?.password;
     if (!user || user.station !== station.id || user.member !== station.memberId ||
-        typeof password !== 'string' || password.length > 256 || !/^[0-9a-f]{128}$/.test(user.verifier) ||
-        !timingSafeEqual(await derive(password,user.salt,64),Buffer.from(user.verifier,'hex'))) {
+        !await passwordMatches(user,password)) {
       return res.status(401).send(securityPage(station,member,hasRecoveryCode(db,station),
-        'Check your current password and try again.'));
+        'Check your current password and try again.',rescue?'':panel(req)));
     }
     const result = transaction(db,() => {
       // The password, session, or selected teammate could change during password verification.

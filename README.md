@@ -171,6 +171,8 @@ Sign in again and open **Usage → Manage workspaces**. Check the pending queue 
 
 Connect each approved workspace in **Studio admin → Connect EDISON and Smart 1 Suite**. A verified operator creates a one-time code. The EDISON administrator confirms the owner and links the exact Suite contact in **Product subscriptions → Radio Studio**. Owners use **Billing** for the monthly plan and optional five-credit packs. EDISON checks payments and shows workspace usage. Existing Radio Studio logins, team permissions, trials and client review links stay in place.
 
+Owners and teammates who also have a personal EDISON account can opt in to [EDISON sign-in](saas/SUITE.md#optional-edison-sign-in-for-staff) from **Security** after pairing. Each person confirms their own password and matching email. Customer logins and operator accounts keep password access.
+
 See [Suite activation, verification and recovery](saas/SUITE.md). A connected workspace uses Suite exclusively. Leave direct Stripe disabled for a Suite-only rollout.
 
 ### Optional Stripe billing for unlinked workspaces

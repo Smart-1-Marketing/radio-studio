@@ -105,6 +105,9 @@ audio { width: 100%; display: block; margin: .75rem 0; }
 .script-options article { border: 1px solid var(--line); border-left: 4px solid #dc915b; border-radius: 8px; padding: 1rem; }
 .script-options article:nth-child(2) { border-left-color: #67aa9b; }
 .script-options article:nth-child(3) { border-left-color: #a390c2; }
+.edison-login { border-top: 1px solid var(--line); padding-top: 1.15rem; }
+.edison-login small { margin-top: .55rem; }
+.sign-in-error { color: #8c2d10; background: #fff0df; padding: .75rem 1rem; border-radius: 8px; }
 .notice { background: #d5ede1; color: #21543c; border-radius: 8px; padding: .65rem 1rem; }
 @media (max-width: 620px) {
   .mast-inner { gap: 1rem; padding: .75rem 1rem; flex-wrap: wrap; }
