@@ -61,6 +61,9 @@ test('a review grants access only to the reviewed take and approves its exact by
     method:'POST',headers:{origin,cookie,'Content-Type':'audio/wav'},body:bytes,redirect:'manual'});
   assert.equal((await upload(wav,other)).status,404);
   assert.equal((await upload(Buffer.from('wrong'))).status,400);
+  assert.equal((await upload(wav)).status,409);
+  assert.equal((await get(review+'/audio')).status,200);
+  await post(spot+'/revoke',{...form,review:take().review});
   assert.equal((await upload(wav)).status,201);
   assert.equal((await upload(wav)).status,409);
   assert.equal((await get(review+'/audio')).status,404);
@@ -82,7 +85,7 @@ test('a review grants access only to the reviewed take and approves its exact by
   assert.equal(await range.text(),'RIFF');
   await post(spot+'/script',{version:2,script:'Fresh coffee.'});
   assert.equal((await get(last+'/download')).status,200);
-  await post(spot+'/script',{version:2,script:'Brewed fresh.'});
-  assert.equal((await get(last+'/download')).status,404);
-  assert.equal((await get(spot+'/audio',owner)).status,404);
+  assert.equal((await post(spot+'/script',{version:2,script:'Brewed fresh.'})).status,409);
+  assert.deepEqual(Buffer.from(await (await get(last+'/download')).arrayBuffer()),wav);
+  assert.deepEqual(Buffer.from(await (await get(spot+'/audio',owner)).arrayBuffer()),wav);
 });

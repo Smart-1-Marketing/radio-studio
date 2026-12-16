@@ -1,0 +1,31 @@
+#recording { scroll-margin-top: 1rem; }
+#recording small { margin-top: .45rem; }
+#record-actions { margin: 0; border: 0; padding: 0; min-width: 0; }
+#record-actions[disabled] { opacity: .68; }
+.mic-deck { border-radius: .8rem; padding: 1rem; background: #193342; color: var(--paper); }
+#prompter { margin: 0; }
+#prompter summary { color: #9feada; width: fit-content; }
+#prompter p { max-height: 43vh; overflow-y: auto; font-size: clamp(1.2rem,3.5vw,1.6rem); line-height: 1.55; }
+.mic-bar, .take-actions { display: flex; align-items: center; gap: .65rem 1rem; flex-wrap: wrap; }
+.mic-bar { margin-top: .65rem; justify-content: space-between; }
+#record::before { content: ''; width: .8rem; height: .8rem; border-radius: 50%; background: #87221a; }
+.on-air #record { background: #ffddd0; }
+.on-air #record::before { border-radius: 2px; }
+.mic-clock { font: 700 .9rem var(--mono); color: #adc3ca; }
+#record-time { color: white; font-size: 1.15rem; }
+#record-actions meter { width: 100%; margin-top: .5rem; height: .9rem; }
+#record-status { margin: .65rem 0 0; font-size: .9rem; color: #e1ecee; }
+#record-preview { margin-top: 1rem; }
+#discard-take { color: var(--ink); background: transparent; }
+#discard-take:hover { background: #fce4c9; }
+#record-options { margin-top: .75rem; }
+#record-options form { margin-top: .8rem; }
+@media (max-width: 480px) {
+  #record { width: 100%; }
+  .mic-bar { justify-content: center; }
+  .take-actions button { width: 100%; }
+  .take-actions { justify-content: center; }
+}
+.snap-consent { display:flex; align-items:flex-start; gap:.7rem; padding:1rem; background:#f1f4ee; border-radius:.75rem; margin:1rem 0; font-weight:530; }
+.snap-consent input { accent-color:#244f65; flex:none; width:1.2rem; height:1.2rem; margin:.1rem 0; }
+.state-waiting { background:#e5e5fb; color:#363377; }

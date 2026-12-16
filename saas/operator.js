@@ -1,7 +1,8 @@
 import { issueInvite, transaction } from './db.js';
-import { approveRequest, audioLimit, dailyLimit, packSize, usageSnapshot } from './plans.js';
+import { approveRequest, audioLimit, dailyLimit, packSize, usageSnapshot, volumeFree } from './plans.js';
 import { billingCustomer } from './billing-store.js';
 import { createPairing, disconnectSuite, suiteLink } from './suite-store.js';
+import { resolveTrialRequest, trialQueue } from './trial-requests.js';
 import { esc, page } from './views.js';
 
 export function initOperator(db) {
@@ -72,6 +73,7 @@ function connection(db,id,requests) {
 
 function dashboard(db,station,result) {
   const now = Date.now();
+  const freeMiB = Math.floor(volumeFree(db)/1048576);
   const accounts = db.prepare('SELECT id,name,email FROM stations ORDER BY name COLLATE NOCASE').all();
   const totals = new Map(accounts.map(account => [account.id,usageSnapshot(db,account.id,now)]));
   const requests = db.prepare(`SELECT p.id,p.kind,p.requested,p.station,s.name,s.email
@@ -82,8 +84,10 @@ function dashboard(db,station,result) {
   const expired = ends => ends !== null && ends <= now;
   return page('Studio admin',`
     ${result==='approved'?'<p role="status" class="notice">Request approved.</p>':
+      result==='dismissed'?'<p role="status" class="notice">Trial request dismissed.</p>':
       result==='disconnected'?'<p role="status" class="notice">Workspace disconnected from EDISON and Smart 1 Suite.</p>':
       result==='closed'?'<p role="status" class="notice">This request is no longer pending.</p>':''}
+    ${freeMiB<160?'<p class="quota-warning" role="alert">Shared storage is low. '+freeMiB+' MiB free. Increase disk capacity soon to keep all studios recording.</p>':''}
     <section><div class="section-heading"><h2>Pending requests</h2><span class="counter">${requests.length}</span></div>
       ${requests.length ? `<p>Approvals take effect immediately. Activation removes the trial end date. No payment is collected.</p>
         <ul class="client-list">${requests.map(r => `<li>${workspace(r)}
@@ -93,6 +97,7 @@ function dashboard(db,station,result) {
             : `<form method="post" action="/admin/approve"><button name="request" value="${r.id}">${actions[r.kind]}</button></form>`}
         </li>`).join('')}</ul>` : '<p>No requests waiting.</p>'}
     </section>
+    ${trialQueue(db)}
     <section><h2>New workspace</h2>
       <p>The 15-day trial starts at signup. To invite someone to your existing workspace, use <a href="/team">Team</a>.</p>
       <form action="/admin/invite" method="post"><button>Create trial invitation</button></form>
@@ -147,14 +152,23 @@ export function registerOperator(app,db,origin='') {
     const approved = approveRequest(db,Number(id));
     res.redirect(303,approved?'/admin?result=approved':'/admin?result=closed');
   });
-  app.post('/admin/invite',(req,res) => {
-    const code = issueInvite(db);
-    res.send(page('Trial invitation',`<section>
+  function invitation(station,code,email) {
+    return page('Trial invitation',`<section>
+      ${email?`<p>This invitation works only for <strong>${esc(email)}</strong>. Share it only with that address. No email has been sent.</p>`:''}
       <p>Send both lines privately to the new workspace owner. The code works once, expires in 7 days and is only shown here.</p>
       <label>Signup link and invitation code<textarea id="review-link" rows="4" readonly>${esc(origin)}/join
 ${code}</textarea></label>
       <button id="copy-link" data-label="Invitation" type="button">Copy invitation</button><span id="copy-status" role="status"></span>
       <script defer src="/editor-tools.js"></script>
-      </section><p><a href="/admin">Back to Studio admin</a></p>`,req.station));
+      </section><p><a href="/admin">Back to Studio admin</a></p>`,station);
+  }
+  app.post('/admin/invite',(req,res) => res.send(invitation(req.station,issueInvite(db))));
+  for (const action of ['approve','dismiss']) app.post('/admin/trial/'+action,(req,res)=>{
+    const id = req.body?.id;
+    if (!validId(id)) return res.sendStatus(400);
+    const request = resolveTrialRequest(db,Number(id),action==='approve');
+    if (!request) return res.redirect(303,'/admin?result=closed');
+    if (request.dismissed) return res.redirect(303,'/admin?result=dismissed');
+    res.send(invitation(req.station,request.code,request.email));
   });
 }

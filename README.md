@@ -137,7 +137,9 @@ Three things deliberately run while the client is doing something else:
 
 ## Station workspace pilot
 
-Use Node 24 LTS for this separate SaaS entry point. It uses Node's SQLite driver and a dedicated workspace database. Each single-use invitation creates one organization with an owner login. The owner can add clients, start an unassigned spec or a client draft, compare three AI-written 30-second scripts, and save a chosen or custom script.
+Use Node 24 LTS for this separate SaaS entry point. It uses Node's SQLite driver and a dedicated workspace database. Each verified signup or single-use invitation creates one organization with an owner login. Try **/demo** without signing in. Try an example, compare conversational, playful and direct scripts, paste original copy, edit each style separately and copy or download text. These instant samples run in the browser and use no AI credits. Starting a trial carries the selected draft for up to 30 minutes in the same tab with session storage enabled. Copy it first if you need to wait for an invitation.
+
+After signup, **New spot** opens the guided builder at **/start**. Reuse a client’s notes, save a new client, or skip the client for a spec. Preview timing, adjust the copy and save directly to the recorder. A blank draft is still available. The existing AI writer appears under **Brief and script options** on a saved script when configured.
 
 Run `npm install`, then `npm run saas`. Open http://localhost:3100/join. In a second terminal in the same checkout, run `npm run --silent saas:invite` and paste the resulting code into the signup form. Invitations expire in seven days. Run `npm run test:saas` for the workspace and audio delivery tests.
 
@@ -146,6 +148,10 @@ On Render, select the Blueprint file `saas/render.yaml` on `main`. The pilot use
 For other hosts, start this entry point as its own Node 24 service with `npm run saas`. Set `RADIO_SAAS_URL` to its public HTTPS origin, and `RADIO_SAAS_DATA_DIR` to a directory on a persistent disk. Create invitations using that same service and disk. An optional `OPENAI_API_KEY` enables the existing commercial script writer. Each organization gets ten sets of scripts per UTC day during the pilot. Each request writes three styles. A failed generation counts toward that allowance. Manual scripts work without a provider.
 
 ### Trial, team and account recovery
+
+**/trial** offers email verification on the registered production service when EDISON exposes the trial route. A code lasts 15 minutes. Wait one minute to resend. Three sends and five guesses are allowed before expiry. Codes stop working on a process restart. Existing owners, teammates and pending team invites keep their current access. Registration creates no billing order or subscription.
+
+If automatic verification is unavailable, visitors can request a manual invitation. **Studio admin → Trial requests** lists unverified addresses for seven days. Verify requests independently before creating a one-use invitation. Send the code privately to that address only. A replacement invalidates the earlier code. The queue holds up to 200 requests.
 
 New workspaces start a 15-day trial on registration. Existing pilot workspaces keep their access. After expiry, people can log in to view their clients, scripts and history, listen to and download their recordings, close shared links, manage security and remove team access. Editing, generating, recording, sharing new reviews and adding people pause. Open client links keep their own deadlines. With manual billing, a request for full access in **Usage** stays pending until a studio operator approves it. Activation restores production and removes the trial deadline.
 
@@ -191,10 +197,16 @@ Use **Start a new version** to reuse a brief and script for a fresh recording. E
 
 ### Recording and client review
 
-After saving a script, record using the device microphone or upload an uncompressed PCM WAV. Microphone capture works on HTTPS or localhost and stops after 90 seconds. Click **Save microphone take** to use the recording. Uploads and renders are limited to 12 MiB per take and 128 MiB of current audio per station.
+After saving a script, record using the device microphone or upload an uncompressed PCM WAV. Microphone capture works on HTTPS or localhost and stops after 90 seconds. Read along with the script, check the timer and level, listen, redo or download a local WAV before clicking **Save microphone take**. Unsaved takes stay in the browser. **More options** contains upload and optional AI controls. Uploads and renders are limited to 12 MiB per take and 128 MiB of current audio per station.
 
 For optional AI narration, configure `ELEVENLABS_API_KEY` and set `RADIO_SAAS_VOICE_ID` to a licensed stock voice approved for all pilot accounts. **Create AI voiceover** uses the saved script and the existing pronunciation pass. The pilot allows ten AI recording attempts per station per UTC day, including provider failures. Generated voiceovers are MP3s.
 
 Listen to the take and choose **Create review link**. Copy the link into your message to the client. Anyone holding the link can listen and submit one approval or change request. Approval enables downloading the reviewed file in its original format. Links expire in seven days. Close the link to revoke access. From the editor, changing the words of a recorded spot creates a new version. To record another take of a shared commercial, use **Record a new version**. The earlier review and download remain available under their original approval and expiry rules.
 
-The pilot covers station recording and client delivery. Customer recording invitations for voice cloning and broadcast mastering are future integrations.
+### Smart 1 Snap
+
+On a saved script without a take, open **Invite someone to record on their phone**. Copy the private link once and send it to the speaker. Anyone holding it can see the studio name and script and submit one recording. The speaker needs a recent browser with microphone access and JavaScript. After preview, the speaker must agree to use of their own recording for this commercial only. The studio stores the consent version, receiving studio and time with the take. This is a permission acknowledgment. It does not verify the speaker’s identity or authorize cloning.
+
+The link expires after seven days, closes on a changed script, successful save or revocation and cannot be used while a workspace is paused. Revoke it from the editor even after trial expiry. The library shows **Awaiting voice** while a link is open. Use the regular client review link for approval after receiving the recording.
+
+**Storage** is shared on the pilot disk. Studio admin warns below 160 MiB free. Audio saves pause if there is less than 64 MiB plus twice the new take size free for SQLite writes. Expand the disk before broad onboarding. Voice cloning and broadcast mastering remain separate work.

@@ -1,7 +1,7 @@
-import { esc, page } from './views.js';
+import { esc, page, cassette } from './views.js';
 
 const states = {
-  draft: 'Draft', scripted: 'Script ready', recorded: 'Recorded',
+  draft: 'Draft', scripted: 'Script ready', waiting:'Awaiting voice', recorded: 'Recorded',
   review: 'In review', expired: 'Review expired', changes: 'Changes requested', approved: 'Approved'
 };
 
@@ -23,9 +23,10 @@ export function registerLibrary(app, db) {
 
   const stationLibrary = db.prepare(`
     SELECT s.id,s.title,s.client,v.edition,c.name AS advertiser,t.id AS take,t.review,t.expires,t.decision,
-           length(trim(s.script))>0 AS scripted
+           r.expires AS waiting, length(trim(s.script))>0 AS scripted
     FROM spots s
     LEFT JOIN clients c ON c.station=s.station AND c.id=s.client
+    LEFT JOIN snap_requests r ON r.spot=s.id
     LEFT JOIN takes t ON t.spot=s.id AND t.version=s.version
     LEFT JOIN spot_versions v ON v.spot=s.id
     LEFT JOIN spot_activity a ON a.spot=s.id
@@ -35,6 +36,7 @@ export function registerLibrary(app, db) {
     const now = Date.now();
     const rows = stationLibrary.all(req.station.id).map(s => {
       let state = s.scripted ? 'scripted' : 'draft';
+      if (s.waiting>now) state = 'waiting';
       if (s.take) state = 'recorded';
       if (s.review) state = s.decision || (s.expires>now ? 'review' : 'expired');
       return {...s, state};
@@ -52,11 +54,6 @@ function queryLink(q,status) {
   return params.size ? '/?'+esc(params.toString())+'#commercials' : '/#commercials';
 }
 
-function cassette() {
-  return `<div class="tape-art" aria-hidden="true"><div class="cassette">
-    <div class="cassette-label"><div class="spools"><i></i><b></b><i></i></div></div>
-    <div class="cassette-foot"></div></div></div>`;
-}
 function row(s) {
   return `<li class="library-row"><span class="track-icon track-${s.state}" aria-hidden="true">♪</span>
     <div class="track"><a class="spot-title" href="/spots/${s.id}">${esc(s.title)}</a>
@@ -72,12 +69,12 @@ function library(station,rows,q,status) {
   const matches = found.filter(s => !status || s.state===status);
   return page('Spot library', `<div class="library-top">
       <div><p class="overline">${esc(station.name)}</p><h1>Spot library</h1></div>
-      ${station.expired ? '' : '<a class="button" href="/spots/new"><span aria-hidden="true">＋</span> New spot</a>'}</div>
+      ${station.expired ? '' : '<a class="button" href="/start"><span aria-hidden="true">＋</span> New spot</a>'}</div>
     ${q || status || (station.expired && !last) ? '' : `<section class="deck"><div class="deck-copy">
       <p class="overline">${last ? 'Last worked on' : 'Your first spot'}</p>
-      <h2>${last ? esc(last.title) : 'Start with a brief.'}</h2>
-      <p>${last ? esc(last.advertiser || 'Spec spot')+' · '+states[last.state]+(last.edition?' · Version '+last.edition:'') : 'Choose a client or make a spec spot for your next pitch.'}</p>
-      <a class="button light" href="${last?'/spots/'+last.id:'/spots/new'}">${last?'Open commercial':'Create a commercial'}</a>
+      <h2>${last ? esc(last.title) : 'Make your first commercial.'}</h2>
+      <p>${last ? esc(last.advertiser || 'Spec spot')+' · '+states[last.state]+(last.edition?' · Version '+last.edition:'') : 'Tell us about a business, choose a sample script and record your own voice.'}</p>
+      <a class="button light" href="${last?'/spots/'+last.id:'/start'}">${last?'Open commercial':'Create a commercial'}</a>
     </div>${cassette()}</section>`}
     <section id="commercials" class="library-panel"><div class="section-heading"><h2>Commercials</h2><span class="counter">${rows.length}</span></div>
     <form class="library-search" method="get" action="/#commercials" role="search">

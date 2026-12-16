@@ -8,7 +8,7 @@ import { fail, hex } from './suite-store.js';
 // The provider has exactly one registered callback. Never derive either origin
 // from the request, a paired workspace, or a return URL.
 export const edisonIssuer = 'https://smart1.agency';
-const audience = 'https://smart1-radio-workspaces-908y.onrender.com';
+export const radioOrigin = 'https://smart1-radio-workspaces-908y.onrender.com';
 const authorize = edisonIssuer+'/account/radio';
 const verifierCookie = '__Host-radio_edison_verifier';
 const cookieOptions = {secure:true,httpOnly:true,sameSite:'lax',path:'/'};
@@ -56,7 +56,7 @@ function initIdentity(db) {
 }
 
 export function edisonStatus(db,station,origin) {
-  if (origin!==audience || !edisonAvailable(db,station?.id) || isOperator(db,station)) return null;
+  if (origin!==radioOrigin || !edisonAvailable(db,station?.id) || isOperator(db,station)) return null;
   return station && db.prepare('SELECT 1 FROM edison_identities WHERE station=? AND member IS ?')
     .get(station.id,station.memberId) ? 'linked' : 'available';
 }
@@ -85,7 +85,7 @@ async function exchange(edisonFetch,code,verifier) {
     });
     if (!response.ok) return;
     const claims = await response.json();
-    if (claims?.issuer===edisonIssuer && claims.audience===audience && hex(claims.subject) &&
+    if (claims?.issuer===edisonIssuer && claims.audience===radioOrigin && hex(claims.subject) &&
         typeof claims.email==='string' && claims.email.length<=254 && claims.email===claims.email.toLowerCase()) return claims;
   } catch {
     // Network and provider failures never expose codes or claims to the browser.
@@ -109,7 +109,7 @@ export function registerEdisonLogin(app,{db,origin,asyncRoute,edisonFetch=fetch,
     res.clearCookie(verifierCookie,cookieOptions).set('Referrer-Policy','no-referrer');
     const denied = link => res.redirect(303,(link?'/security':'/login')+'?edison=failed');
     const verifier = /(?:^|;\s*)__Host-radio_edison_verifier=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
-    if (origin!==audience || !verifier || !hex(req.query.code)) return denied();
+    if (origin!==radioOrigin || !verifier || !hex(req.query.code)) return denied();
     const challenge = digest(verifier);
     // Claim once before any network I/O. Keep the row until completion so a
     // concurrent logout, disconnect or role change can still revoke it.

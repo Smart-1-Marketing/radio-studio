@@ -40,3 +40,11 @@ The EDISON scheduler runs about every five minutes and checks up to 50 workspace
 - After an EDISON signing change or interrupted pairing, choose **Create reconnection code** in Studio admin. Repeat the pairing steps for the same verified contact and selling location. The old signing identity stops working. Existing payment history, active subscriptions and pending orders remain intact.
 - To disconnect, finish pending checkouts and cancel subscriptions in Suite. Wait for confirmation before using **Disconnect workspace** in Studio admin. The next EDISON check removes the local dashboard entry. Disconnecting alone never cancels a charge.
 - Run `npm run test:saas` for offline coverage. Check the owner and member experience, paid and unpaid trial expiry, receipt retries, renewal, cancellation and reconnection before enabling live offers.
+
+## Public trial verification
+
+The registered Radio origin checks EDISON’s fixed `/account/radio/trial` endpoint with OPTIONS, cached for one minute. Other origins, including local builds, use the manual invitation queue. No additional secret or billing configuration is required. Routing is separate from pairing, linking staff accounts, recovery and payment reconciliation.
+
+Radio sends only a random 256-bit one-use ticket to EDISON in a server POST. EDISON calls the fixed Radio `/trial/dispatch` endpoint within 30 seconds to retrieve the address and code, then uses the Smart 1 Suite email channel. Suite can create or match a contact. The message is fixed, with no caller-supplied body or links. Never log request bodies or response data on either route. Radio stores a keyed digest and activates the code only after EDISON confirms acceptance. A rejected or unconfirmed send disables automatic signup briefly. The code entry page also offers manual invitations.
+
+The ticket and verification key are process-local. Keep the pilot on one Radio instance. A multi-instance rollout needs shared atomic claims and shared rate limits. Confirm the public demo, signup page, unauthenticated callback rejection and manual invitation flow without sending email. Use only an authorized test mailbox to check actual delivery.

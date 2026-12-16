@@ -34,7 +34,8 @@ function clientProfile(station, client, spots) {
     ${spots.length ? '<ul class="spot-list">'+spots.map(s =>
       `<li><a href="/spots/${s.id}">${esc(s.title)}</a></li>`).join('')+'</ul>'
       : '<p>This client has no spots yet.</p>'}
-    ${station.expired ? '' : `<details><summary>Start a spot for this client</summary>
+    ${station.expired ? '' : `<p><a class="button light" href="/start?client=${client.id}">Start a spot for this client</a></p>
+    <details><summary>Start with a blank draft</summary>
     <form method="post" action="/spots"><input type="hidden" name="client" value="${client.id}">
     <label>Spot name<input name="title" maxlength="140" required></label>
     <label>What should listeners know?<textarea name="brief" rows="3" maxlength="4000" required>${esc(client.brief_notes)}</textarea></label>

@@ -4,8 +4,12 @@ import { promisify } from 'node:util';
 import { readFileSync } from 'node:fs';
 import { digest, token, transaction } from './db.js';
 import { access, newSpot, editor, page, esc } from './views.js';
-import { publicReviews, stationAudio, audioPanel } from './delivery.js';
+import { publicSnap, stationSnap, snapPanel } from './snap.js';
+import { publicReviews, stationAudio, audioPanel, registerMicrophone } from './delivery.js';
 import { stationRevisions, revisionPanel, saveStudioScript, versionFields } from './revisions.js';
+import { registerQuickstart, registerDemo } from './quickstart.js';
+import { registerTrials, registerTrialDispatch } from './trial.js';
+import { initTrialRequests, registerTrialRequests, canRegister } from './trial-requests.js';
 import { registerLibrary } from './library.js';
 import { registerClientRoutes } from './clients.js';
 import { initTeam, registerTeam, registerAcceptance, emailTaken } from './team.js';
@@ -25,7 +29,7 @@ const editorTools = readFileSync(new URL('./editor-tools.js', import.meta.url), 
 const day = 86400000;
 const cookie = 'radio_station_session';
 const cookieOpts = { httpOnly: true, sameSite: 'lax', path: '/' };
-const css = ['studio.css','billing.css','suite.css'].map(file=>readFileSync(new URL(file,import.meta.url),'utf8')).join('\n');
+const css = ['studio.css','billing.css','suite.css','quickstart.css','record.css','trial.css'].map(file=>readFileSync(new URL(file,import.meta.url),'utf8')).join('\n');
 function reject(status, message) { throw Object.assign(new Error(message), { status }); }
 function value(body, key, limit, optional = false) {
   const v = typeof body?.[key] === 'string' ? body[key].trim() : '';
@@ -44,25 +48,28 @@ async function hashPassword(password) {
   return {salt,verifier:(await derive(password,salt,64)).toString('hex')};
 }
 
-export function createApp({ db, origin, writeScripts, renderVoice, sendReset, billing=null, edisonFetch }) {
+export function createApp({ db, origin, writeScripts, renderVoice, sendReset, sendTrial, trialFetch, billing=null, edisonFetch }) {
   initTeam(db);
   initBilling(db);
   initSuite(db);
   initPlans(db);
   initOperator(db);
+  initTrialRequests(db);
   const app = express();
   const secure = new URL(origin).protocol === 'https:';
   const attempts = new Map();
   app.disable('x-powered-by');
-  // Both server integrations authenticate the original request body independently of browser sessions.
+  // Server-to-server handlers authenticate independently of browser sessions.
+  const relay = registerTrialDispatch(app,origin,trialFetch);
   registerEdison(app,db);
   const refreshPayments = registerWebhook(app,db,billing);
   app.use((req, res, next) => {
+    const preview = /^\/(?:spots\/\d+|snap\/open)\/?$/i.test(req.path) ? ' blob:' : '';
     const stripeHosts = billing && /^\/billing\/?$/i.test(req.path) ? ' https://checkout.stripe.com https://billing.stripe.com' : '';
     const edisonHost = /^\/(login|security)\/?$/i.test(req.path) && edisonStatus(db,null,origin) ? ' '+edisonIssuer : '';
     res.set({'Cache-Control':'no-store','Referrer-Policy':'strict-origin',
       'X-Content-Type-Options':'nosniff',
-      'Content-Security-Policy':"default-src 'none'; style-src 'self'; media-src 'self'; script-src 'self'; connect-src 'self'; form-action 'self'"+stripeHosts+edisonHost+"; base-uri 'none'; frame-ancestors 'none'"});
+      'Content-Security-Policy':"default-src 'none'; style-src 'self'; media-src 'self'"+preview+"; script-src 'self'; connect-src 'self'; form-action 'self'"+stripeHosts+edisonHost+"; base-uri 'none'; frame-ancestors 'none'"});
     if (req.method === 'POST' && req.headers.origin !== origin) return res.sendStatus(403);
     next();
   });
@@ -70,6 +77,9 @@ export function createApp({ db, origin, writeScripts, renderVoice, sendReset, bi
   app.get('/studio.css', (req, res) => res.type('css').send(css));
   app.get('/healthz', (req, res) => res.json({ ok: db.prepare('SELECT 1 AS ok').get().ok === 1 }));
   publicReviews(app, db);
+  registerMicrophone(app);
+  publicSnap(app,db);
+  registerDemo(app);
   app.get('/join', (req, res) => res.send(access(true)));
   app.get('/login', (req, res) => res.send(access(false,{
     edison:Boolean(edisonStatus(db,null,origin)),
@@ -85,8 +95,8 @@ export function createApp({ db, origin, writeScripts, renderVoice, sendReset, bi
     if (member!==null) db.prepare('INSERT INTO member_sessions VALUES (?,?)').run(hash,member);
     return {raw,hash,maxAge};
   }
-  function sendSession(res,{raw,maxAge}) {
-    res.cookie(cookie,raw,{...cookieOpts,secure,maxAge}).redirect(303,'/');
+  function sendSession(res,{raw,maxAge},destination='/') {
+    res.cookie(cookie,raw,{...cookieOpts,secure,maxAge}).redirect(303,destination);
   }
   function signIn(res,station,member=null,login) {
     const session = transaction(db,() => {
@@ -97,6 +107,18 @@ export function createApp({ db, origin, writeScripts, renderVoice, sendReset, bi
   }
   const asyncRoute = fn => (req, res, next) => Promise.resolve(fn(req,res)).catch(next);
   const auth = {db,origin,signIn,hashPassword,validEmail,asyncRoute,sendReset};
+  // Called only in the same transaction as a successful invitation or code check.
+  function createOwner(name,email,{salt,verifier}) {
+    db.prepare('DELETE FROM team_invites WHERE email=?').run(email);
+    db.prepare('DELETE FROM trial_codes WHERE email=?').run(email);
+    db.prepare('DELETE FROM trial_requests WHERE email=?').run(email);
+    db.prepare('DELETE FROM invites WHERE hash IN (SELECT hash FROM trial_invitations WHERE email=?)').run(email);
+    const id = db.prepare('INSERT INTO stations(name,email,salt,verifier) VALUES (?,?,?,?)').run(name,email,salt,verifier).lastInsertRowid;
+    startTrial(db,id);
+    return createSession(id,null,7*day);
+  }
+  registerTrials(app,{...auth,relay,sendTrial,createOwner,sendSession});
+  registerTrialRequests(app,auth);
   registerAcceptance(app,auth);
   registerRecovery(app,auth);
   app.post('/join', asyncRoute(async (req,res) => {
@@ -105,16 +127,16 @@ export function createApp({ db, origin, writeScripts, renderVoice, sendReset, bi
     const name = value(req.body,'name',120);
     const email = value(req.body,'email',254).toLowerCase();
     if (!validEmail(email)) reject(400,'Enter a valid email address.');
-    const {salt,verifier} = await hashPassword(req.body.password);
-    const id = transaction(db, () => {
+    const credentials = await hashPassword(req.body.password);
+    const session = transaction(db, () => {
+      const bound = db.prepare('SELECT email FROM trial_invitations WHERE hash=?').get(hash);
+      if (bound && (bound.email!==email || !canRegister(db,email)))
+        reject(403,'Use the email on your invitation. If a teammate invited you, use their link.');
       if (!db.prepare('DELETE FROM invites WHERE hash=? AND expires>?').run(hash,Date.now()).changes) reject(403,'This invitation is invalid or expired.');
       if (emailTaken(db,email)) reject(409,'This email already belongs to a workspace.');
-      db.prepare('DELETE FROM team_invites WHERE email=?').run(email);
-      const station = db.prepare('INSERT INTO stations(name,email,salt,verifier) VALUES (?,?,?,?)').run(name,email,salt,verifier).lastInsertRowid;
-      startTrial(db,station);
-      return station;
+      return createOwner(name,email,credentials);
     });
-    signIn(res,id);
+    sendSession(res,session,'/start?from=trial');
   }));
   app.post('/login', asyncRoute(async (req,res) => {
     const email = value(req.body,'email',254).toLowerCase();
@@ -169,11 +191,12 @@ export function createApp({ db, origin, writeScripts, renderVoice, sendReset, bi
   registerPlans(app,{...paymentOptions,isOperator});
   registerOperator(app,db,origin);
   app.use((req,res,next) => {
-    if (req.station.expired && req.method==='POST' && !/^\/spots\/\d+\/revoke$/.test(req.path))
+    if (req.station.expired && req.method==='POST' && !/^\/spots\/\d+\/(?:snap\/)?revoke$/.test(req.path))
       reject(403,'Workspace access is paused. Check Usage to keep creating.');
     next();
   });
   registerClientRoutes(app, db);
+  registerQuickstart(app,{db});
   registerLibrary(app, db);
   app.get('/spots/new', (req,res) => {
     if (req.station.expired) return res.redirect(303,'/usage');
@@ -194,6 +217,7 @@ export function createApp({ db, origin, writeScripts, renderVoice, sendReset, bi
     next();
   });
   stationAudio(app, db, renderVoice);
+  stationSnap(app,db,origin);
   stationRevisions(app, db);
   app.get('/spots/:id',(req,res) => {
     const options = db.prepare('SELECT options FROM writing_jobs WHERE spot=?').get(req.spot.id)?.options;
@@ -202,7 +226,9 @@ export function createApp({ db, origin, writeScripts, renderVoice, sendReset, bi
     res.send(editor(req.station, req.spot, {
       notice: req.station.expired ? '' : quotaNotice(db,req.station.id,{writing:writeScripts && !options,render:Boolean(renderVoice && req.spot.script)}),
       clients, options: JSON.parse(options || '[]'), canWrite: Boolean(writeScripts),
-      audio: audioPanel(db,req.spot,origin,Boolean(renderVoice),req.station.expired), revisions: revisionPanel(db,req.spot,req.station.expired),
+      audio: audioPanel(db,req.spot,origin,Boolean(renderVoice),req.station.expired)
+        + snapPanel(db,req.spot,recorded,req.station.expired),
+      revisions: revisionPanel(db,req.spot,req.station.expired),
       fields: versionFields(req.spot), recorded, saved: req.query.saved === 'script'
     }));
   });
@@ -221,6 +247,9 @@ export function createApp({ db, origin, writeScripts, renderVoice, sendReset, bi
       const id = saveStudioScript(db,req,script);
       return res.redirect(303,'/spots/'+id+'?saved=script');
     }
+    // A legacy form has no version-fork token. Never discard a saved take.
+    if (req.spot.script!==script && db.prepare('SELECT 1 FROM takes WHERE spot=?').get(req.spot.id))
+      reject(409,'Reopen this spot to save the changed script as a new version.');
     const result = db.prepare('UPDATE spots SET script=?,version=version+(script!=?) WHERE station=? AND id=? AND version=?')
       .run(script,script,req.station.id,req.spot.id,value(req.body,'version',20));
     if (!result.changes) reject(409,'This script changed in another tab. Reopen the spot before saving.');
