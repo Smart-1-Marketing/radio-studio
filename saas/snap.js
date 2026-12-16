@@ -66,7 +66,7 @@ export function publicSnap(app,db) {
     res.send(page('Smart 1 Snap',`<section id="recording">
       <h2>Record for ${esc(spot.studio)}</h2>
       <p>Find a quiet place, then read the script in your own voice. Listen back and redo it as often as you like. Only the take you send goes to the studio.</p>
-      <input type="hidden" id="record-key" value="${key}">
+      <input type="hidden" id="record-key" value="${encodeURIComponent(key)}">
       ${recorder(spot,'/snap',hidden,false,null,true,consent)}
     </section>`));
   });

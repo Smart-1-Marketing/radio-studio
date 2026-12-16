@@ -24,10 +24,10 @@ function demoFallback() {
     <a class="button light" href="/trial">Start a free trial</a></section>`;
 }
 
-function renderStart(station, clients=[], trial=false) {
+function renderStart(station, clients=[], trial=false, selected=null) {
   const demo = !station;
   const heading = demo ? 'Try a radio spot' : 'Create a commercial';
-  const saved = clients.map(c => `<option value="${c.id}" data-notes="${esc(c.brief_notes)}">${esc(c.name)}</option>`).join('');
+  const saved = clients.map(c => `<option value="${c.id}"${c.id===selected?' selected':''} data-notes="${esc(c.brief_notes)}">${esc(c.name)}</option>`).join('');
   const styles = Object.entries(tones).map(([key,label]) => `<label>
     <input type="radio" name="tone" value="${key}"${key==='conversational'?' checked':''}>
     <span>${label}</span>
@@ -175,7 +175,10 @@ export function registerQuickstart(app,{db}) {
       WHERE c.station=? ORDER BY c.name COLLATE NOCASE`).all(req.station.id);
     const trial = req.query.from==='trial' && req.station.role==='owner' && req.station.trialEnds && !clients.length
       && !db.prepare('SELECT 1 FROM spots WHERE station=? LIMIT 1').get(req.station.id);
-    res.send(renderStart(req.station,clients,trial));
+    const selected = req.query.client;
+    if (selected!==undefined && !clients.some(c=>String(c.id)===selected))
+      fail(404,'This client is unavailable.');
+    res.send(renderStart(req.station,clients,trial && !selected,Number(selected)));
   });
   app.post('/start',(req,res)=>{
     const form = readForm(req.body);

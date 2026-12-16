@@ -114,6 +114,9 @@ test('client selection and retries stay in the signed-in workspace',async t=>{
     .run('Sarah','Say & spell the store name');
   const chooser = await (await get('/start')).text();
   assert.match(chooser,/Harbor Books/);
+  assert.match(await (await get('/clients/1')).text(),/href="\/start\?client=1"/);
+  assert.match(await (await get('/start?client=1')).text(),/<option value="1" selected/);
+  assert.equal((await get('/start?client=1',south)).status,404);
   assert.match(chooser,/Say &amp; spell the store name/);
   assert.doesNotMatch(await (await get('/start',south)).text(),/Harbor Books|spell the store name/);
   assert.equal((await get(url,south)).status,404);

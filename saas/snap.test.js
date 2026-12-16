@@ -105,6 +105,9 @@ test('a Snap guest sees only the script and can submit one recording without a w
   refused(await post(invite,version));
   refused(await open(request_id));
   refused(await open('not-a-key'));
+  const malformed = await open(key+'"><script>probe</script>');
+  refused(malformed);
+  assert.doesNotMatch(await malformed.text(),/probe/);
   const guest = await open(key);
   assert.equal(guest.status,200);
   assert.equal(guest.headers.get('set-cookie'),null);
