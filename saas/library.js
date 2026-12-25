@@ -6,7 +6,7 @@ export const states = {
   review:'In review',expired:'Review expired',changes:'Changes requested',approved:'Approved'
 };
 
-export function registerLibrary(app,db) {
+export function initLibrary(db) {
   db.exec(`CREATE TABLE IF NOT EXISTS spot_activity (
       spot INTEGER PRIMARY KEY REFERENCES spots(id), touched INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS spot_organization (
@@ -21,6 +21,9 @@ export function registerLibrary(app,db) {
         END`);
     }
   }
+}
+
+export function registerLibrary(app,db) {
   // Archive and favorite affect the shared library only, never a review or take.
   app.post('/library/:spot/organize',(req,res)=>{
     const {field,value,view,status,q} = req.body || {};

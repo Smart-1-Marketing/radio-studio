@@ -6,11 +6,12 @@ import { digest, token, transaction } from './db.js';
 import { access, newSpot, editor, page, esc } from './views.js';
 import { publicSnap, stationSnap, snapPanel } from './snap.js';
 import { publicReviews, stationAudio, audioPanel, registerMicrophone } from './delivery.js';
-import { stationRevisions, revisionPanel, saveStudioScript, versionFields } from './revisions.js';
+import { stationRevisions, scriptHistory, revisionPanel, saveStudioScript, versionFields } from './revisions.js';
 import { registerQuickstart, registerDemo } from './quickstart.js';
 import { registerTrials, registerTrialDispatch } from './trial.js';
 import { initTrialRequests, registerTrialRequests, canRegister } from './trial-requests.js';
-import { registerLibrary } from './library.js';
+import { registerUpdates } from './updates.js';
+import { registerLibrary, initLibrary } from './library.js';
 import { registerClientRoutes } from './clients.js';
 import { initTeam, registerTeam, registerAcceptance, emailTaken } from './team.js';
 import { registerRecovery, registerSecurity, account, hasRecoveryCode } from './recovery.js';
@@ -187,6 +188,8 @@ export function createApp({ db, origin, writeScripts, renderVoice, sendReset, se
     req.station = station;
     next();
   });
+  initLibrary(db);
+  registerUpdates(app,db);
   app.post('/logout', (req,res) => {
     db.prepare('DELETE FROM sessions WHERE hash=?').run(req.sessionHash);
     res.clearCookie(cookie,{...cookieOpts,secure}).redirect(303,'/login');
@@ -246,9 +249,27 @@ export function createApp({ db, origin, writeScripts, renderVoice, sendReset, se
       clients, options: JSON.parse(options || '[]'), canWrite: Boolean(writeScripts),
       ...audioPanel(db,req.spot,origin,Boolean(renderVoice),req.station.expired),
       snap:snapPanel(db,req.spot,recorded,req.station.expired),
+      history:scriptHistory(db,req.spot),
       revisions: revisionPanel(db,req.spot,req.station.expired),
       fields: versionFields(req.spot), recorded, saved: req.query.saved === 'script'
     }));
+  });
+  app.get('/spots/:id/copy-sheet',(req,res)=>{
+    const spot=req.spot;
+    if (!spot.script) reject(404,'Save a script before printing it.');
+    const client=db.prepare('SELECT name FROM clients WHERE station=? AND id=?').get(spot.station,spot.client);
+    const edition=db.prepare('SELECT edition FROM spot_versions WHERE spot=?').get(spot.id)?.edition || 1;
+    const estimate=estimateSeconds(normalizeForSpeech(spot.script).spoken);
+    // Keep the printable view separate from the editor. Never include the brief,
+    // previous edits, recording links, review notes or customer contact details.
+    res.send(page(spot.title,`<article class="copy-sheet">
+      <div class="print-tools"><a href="/spots/${spot.id}">Back to the spot</a>
+        <button id="print-copy" class="button light" hidden>Print or save PDF</button></div>
+      <p class="overline">${esc(req.station.name)} · ${esc(client?.name || 'Spec spot')}</p>
+      <h1>${esc(spot.title)}</h1>
+      <p class="sheet-meta">Version ${edition} · ${spot.target}s target · Estimated read ${estimate}s</p>
+      <p class="copy">${esc(spot.script)}</p>
+    </article>`,null,{library:true}));
   });
   app.post('/spots/:id/attach',(req,res) => {
     const client = value(req.body,'client',32);

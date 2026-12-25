@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createApp } from './app.js';
 import { issueInvite, openDatabase } from './db.js';
-import { sample, takeBrief, example, timing, promoFields } from './quickstart-tools.js';
+import { sample, takeBrief, example, timing, promoFields, shorter } from './quickstart-tools.js';
 
 const origin = 'http://localhost:3100';
 async function setup(t) {
@@ -126,4 +126,52 @@ test('promo suggestions extract complete lines with offer, dates, CTA and terms 
   assert.deepEqual(promoFields(phrase),{offer:'',timing:'',cta:phrase,disclaimer:''});
   assert.equal(promoFields('   ').offer,'');
   assert.equal(promoFields('Opening event\nSave 30% Friday only!\nOrder now.').offer,'Save 30% Friday only!');
+});
+
+test('sample lengths and tones adapt to offers while retaining the supplied details',()=>{
+  for (const [offer,hook] of [
+    ['Meet local authors on Saturday.','calendar'],
+    ['Save 20% on all books.','wallet'],
+    ['Book now for an appointment.','to-do list']
+  ]) {
+    const scripts=new Set();
+    for (const tone of ['playful','direct','conversational']) {
+      let prior=0;
+      for (const target of [15,30,60]) {
+        const copy=sample(tone,'Harbor Books',offer,'Visit us on Main Street.',target);
+        assert.ok(copy.includes(offer));
+        if (tone==='playful') assert.ok(copy.includes(hook));
+        const {words}=timing(copy,target,156);
+        assert.ok(words>prior);
+        prior=words;
+        scripts.add(copy);
+      }
+    }
+    assert.equal(scripts.size,9);
+  }
+});
+
+test('shortening protects exact client facts, keeps edits and reports remaining overruns',()=>{
+  const name='Store #826';
+  const cta='Call 555-867-5309 or visit harbor.com.';
+  const terms='Limit one per guest.\nNo exchanges.';
+  const offer='Save 20% on our $19.99 notebooks on Friday.';
+  for (const tone of ['playful','direct','conversational']) {
+    const params=[tone,name,offer,cta,15,0,terms];
+    const full=sample(...params);
+    const cut=shorter(full,156,...params);
+    assert.ok(cut.length<full.length);
+    for (const value of [name,offer,cta,terms]) assert.ok(cut.includes(value));
+    assert.equal(timing(cut,15,156).over,false);
+    const edited=full+' Ask for Sue.';
+    assert.equal(shorter(edited,156,...params),edited);
+    assert.equal(shorter(edited,156,'custom',...params.slice(1)),edited);
+    const longer=[...params];
+    longer[2]=offer+' Only valid at our downtown location. No rain checks. Check the website for a full list of exclusions.';
+    const stillLong=shorter(sample(...longer),156,...longer);
+    assert.ok(stillLong.includes(longer[2]));
+    assert.ok(stillLong.endsWith(terms));
+    assert.equal(timing(stillLong,15,156).over,true);
+    assert.equal(shorter(stillLong,156,...longer),stillLong);
+  }
 });

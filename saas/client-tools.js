@@ -1,4 +1,13 @@
 (() => {
+  const rowsInput=document.querySelector('.cl-import textarea');
+  if (rowsInput) {
+    const add=rowsInput.form.querySelector('[formaction]');
+    rowsInput.addEventListener('input',()=>{
+      if (add) add.disabled=rowsInput.value!==rowsInput.defaultValue;
+      const encoded=new URLSearchParams({rows:rowsInput.value.replace(/\n/g,'\r\n')});
+      rowsInput.setCustomValidity(encoded.toString().length>65000?'This list is too long. Paste fewer rows at a time.':'');
+    });
+  }
   const panel = document.querySelector('[data-directory]');
   if (!panel) return;
   const filters = Array.from(panel.querySelectorAll('[data-filter]'));

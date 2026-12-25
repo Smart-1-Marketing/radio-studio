@@ -141,3 +141,31 @@
   .cl-search button { font-size:.82rem; padding-inline:.72rem; }
   .cl-heading .cl-mobile { font-size:.86rem; padding-inline:.75rem; }
 }
+
+.cl-import-link { margin-top:.75rem; min-height:42px; width:100%; justify-content:center; }
+.cl-import { max-width:52rem; margin:auto; }
+.cl-added { display:flex; gap:.5rem; align-items:center; padding:.85rem 1rem; border-radius:12px; background:#daf7ec; color:#0d6051; font-weight:650; }
+.cl-import h1 { margin:1rem 0 1.5rem; }
+.cl-import .cl-warning { color:#943819; background:#fff2e8; padding:.85rem 1rem; border-radius:10px; margin:0 0 1.2rem; }
+.cl-example { display:grid; grid-template-columns:1fr .8fr 1.35fr; border:1px solid var(--cl-line); border-radius:10px; overflow:hidden; font-size:.85rem; }
+.cl-example div+div { border-left:1px solid var(--cl-line); }
+.cl-example :is(span,b) { display:block; padding:.58rem .7rem; }
+.cl-example b { background:#e1f9ee; border-bottom:1px solid var(--cl-line); }
+.cl-import-actions { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.75rem; }
+.cl-import-actions+small { margin-top:1rem; }
+.cl-preview { list-style:none; margin:0 0 1.25rem; padding:0; max-height:42vh; overflow:auto; border-block:1px solid var(--cl-line); }
+.cl-preview li { display:flex; justify-content:space-between; align-items:start; gap:.65rem; padding:.85rem 0; }
+.cl-preview li+li { border-top:1px solid var(--cl-line); }
+.cl-preview p { white-space:pre-wrap; margin:.35rem 0 0; }
+.cl-preview .cl-badge { flex:none; }
+.cl-import .cl-edit { margin-top:1rem; }
+.cl-import .cl-edit header { margin-top:1.25rem; }
+@media(max-width:520px) {
+  .cl-example { grid-template-columns:1fr; }
+  .cl-example div { display:grid; grid-template-columns:43% auto; }
+  .cl-example div+div { border-left:0; border-top:1px solid var(--cl-line); }
+  .cl-example b { border-bottom:0; }
+  .cl-import-actions { flex-direction:column-reverse; }
+  .cl-import-actions button { width:100%; }
+  .cl-import-actions .cl-back { min-height:42px; }
+}

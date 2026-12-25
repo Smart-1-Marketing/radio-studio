@@ -1,10 +1,38 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readPCM, micPCM, analyze, selectionPeak, cutWav, gainToTarget, deliveryWav, timing } from './audio-tools.js';
-import { validWav } from './delivery.js';
+import { readPCM, micPCM, analyze, selectionPeak, cutWav, gainToTarget, deliveryWav, timing, slotProgress } from './audio-tools.js';
+import { validWav, recorder } from './delivery.js';
 import { savedAudioTools } from './audio-view.js';
 
 const sampleRate=48000;
+test('live slot clock follows captured samples through the last five seconds and keeps counting after target',()=>{
+  for (const rate of [44100,48000]) for (const target of [15,30,60]) {
+    const at=frames=>slotProgress(frames,rate,target);
+    const limit=target*rate;
+    assert.deepEqual(at(0),{elapsed:'0:00.0',stage:'reading',value:0,label:target+' sec left'});
+    assert.equal(at(limit-rate*5-1).stage,'reading');
+    assert.equal(at(limit-rate*5).stage,'ending');
+    assert.equal(at(limit-1).label,'1 sec left');
+    assert.equal(at(limit).label,'Target reached');
+    assert.equal(at(limit+rate/10).label,'0.1 sec over');
+    assert.equal(at(limit+rate).stage,'over');
+    assert.equal(at(limit+rate).value,target);
+    assert.equal(at(rate*60-1).elapsed,'0:59.9');
+    assert.equal(at(rate*90).elapsed,'1:30.0');
+  }
+});
+
+test('count-in is opt-in for producers and kept off guest recording pages',()=>{
+  const spot={id:1,target:15,script:'Local coffee'};
+  const studio=recorder(spot,'/spots/1','',false,null);
+  assert.match(studio,/<input type="checkbox" id="count-in">/);
+  assert.match(studio,/<progress id="slot-progress" hidden value="0" max="15"/);
+  assert.match(studio,/id="count-cue" aria-hidden="true" hidden/);
+  const guest=recorder(spot,'/snap/example','',false,null,true,'<input id="snap-consent">');
+  assert.doesNotMatch(guest,/count-in|count-cue|slot-progress/);
+  assert.match(guest,/id="snap-consent"/);
+});
+
 function stereo() {
   const left=new Float32Array(sampleRate*2);
   left.fill(-.5,sampleRate/2,sampleRate);

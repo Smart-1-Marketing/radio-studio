@@ -52,6 +52,7 @@ export function recorder(spot,path,current,canRender,take,snap=false,consent='')
         <span id="mic-label">Ready to record</span>
         <span id="mic-target">${snap?'90 sec max':target+' sec slot'}</span>
       </div>
+      ${snap?'':`<progress id="slot-progress" hidden value="0" max="${target}" aria-label="${target}-second spot progress"></progress>`}
       <details id="prompter"${snap?' open':''}><summary>Read along</summary>
         <div class="prompter-settings" hidden>
           <label><input type="checkbox" id="scroll-script"> Auto-scroll</label>
@@ -61,9 +62,11 @@ export function recorder(spot,path,current,canRender,take,snap=false,consent='')
         </div>
         <p tabindex="0" class="copy">${esc(spot.script)}</p>
       </details>
+      ${snap?'':'<div id="count-cue" aria-hidden="true" hidden></div>'}
       <canvas id="live-levels" hidden width="780" height="56" aria-hidden="true"></canvas>
       <div class="mic-bar">
         <button type="button" id="record" class="button light" disabled>Record with microphone</button>
+        ${snap?'':`<label class="count-in"><input type="checkbox" id="count-in"> 3-second countdown</label>`}
         <span class="mic-clock"><span id="record-time" role="timer" aria-label="Elapsed time">0:00</span> / 1:30</span>
       </div>
       <meter hidden aria-label="Microphone level" min="0" max="1" value="0"></meter>

@@ -12,7 +12,8 @@ function workspaceNav(station,trial,reminder) {
   const initial = esc([...station.name.trim()][0]?.toUpperCase());
   const destinations = [['/','library','Spot library'],['/clients','people','Clients'],['/team','people','Team'],['/usage','levels','Usage'],
     ...(station.role==='owner' ? [['/billing','folder','Billing']] : []),['/security','circle','Security']];
-  const shortcuts = station.expired ? destinations : [['/start','plus','New spot'], ...destinations];
+  const shortcuts = [...(station.expired?[]:[['/start','plus','New spot']]), ...destinations,['/updates','bell','Updates']];
+  const unread=station.updates || 0;
   const navLink = ([href,key,label])=>`<a href="${href}">${icon(key,17)} ${label}</a>`;
   return `<nav class="topnav" aria-label="Workspace">
     ${destinations.slice(0,4).map(([href,,label])=>`<a href="${href}">${label}</a>`).join('')}
@@ -20,9 +21,12 @@ function workspaceNav(station,trial,reminder) {
     <div class="studio-nav-tools">
       <button id="launch-button" class="quiet" aria-label="Find spots and shortcuts" title="Find spots and shortcuts" hidden>${icon('search')}<kbd>⌘ K</kbd></button>
       ${trial}
+      <a id="updates-bell" href="/updates" title="Updates" aria-label="Updates, ${unread} unread">${icon('bell',21)}
+        <span${unread?'':' hidden'}>${unread>99?'99+':unread}</span></a>
       <details class="studio-account"><summary aria-label="Workspace menu"><span>${initial}</span>${icon('down',15)}</summary>
         <div class="account-menu">
           <strong>${esc(station.name)}</strong><small>${station.role==='owner'?'Owner':'Teammate'}</small>
+          ${trial}
           ${destinations.slice(2).map(navLink).join('')}
           ${reminder}
           <form action="/logout" method="post"><button class="link">Sign out</button></form>
@@ -91,7 +95,21 @@ export function newSpot(station, clients) {
     <label>What should listeners know?<textarea id="draft-brief" name="brief" rows="4" required maxlength="4000"></textarea></label>
     <button>Create draft</button></form><script defer src="/editor-tools.js"></script></section>`, station);
 }
-export function editor(station,spot,{options,canWrite,clients,audio,revisions,fields,recorded,saved,notice,brand,edition,draftKey,feedback,clientPanel,snap,sourceNote,parentKey}) {
+export function rehearsal() {
+  return `<dialog id="rehearsal" aria-labelledby="rehearse-title">
+    <div class="start-title"><h2 id="rehearse-title">Read along</h2>
+      <button type="button" id="rehearse-close" autofocus>Close</button></div>
+    <p class="rehearse-help">Follow the highlight out loud. Your microphone stays off.</p>
+    <div id="rehearse-text" tabindex="0"></div>
+    <progress aria-label="Rehearsal progress" id="rehearse-track" value="0" max="1"></progress>
+    <div class="start-title">
+      <span id="rehearse-clock" role="timer"></span>
+      <button type="button" id="rehearse-restart">Restart</button>
+      <button type="button" id="rehearse-pause">Pause</button>
+    </div></dialog>`;
+}
+
+export function editor(station,spot,{options,canWrite,clients,audio,revisions,fields,recorded,saved,notice,brand,edition,draftKey,feedback,clientPanel,snap,sourceNote,parentKey,history}) {
   const words = countWords(spot.script);
   const client = clients.find(c=>c.id===spot.client);
   const path = '/spots/'+spot.id;
@@ -109,7 +127,7 @@ export function editor(station,spot,{options,canWrite,clients,audio,revisions,fi
     ${audio}${clientPanel}${snap}</div>
     <aside><section><h2>Brief</h2><p class="copy">${esc(spot.brief)}</p></section>
     ${options.length ? '<section><h2>Script options</h2>'+options.map(o=>`<h3>${esc(o.label)}</h3><p class="copy">${esc(o.script)}</p>`).join('')+'</section>' : ''}
-    ${revisions}</aside></div>`,station,{library:true});
+    ${history?'<section>'+history+'</section>':''}${revisions}</aside></div>`,station,{library:true});
   const directions = `<section class="brief-box" id="script-options"><details${spot.script && !options.length?'':' open'}><summary>${icon('folder',17)} Brief and script options</summary>
     <p class="copy">${esc(spot.brief)}</p>
     ${options.length ? '<h3>Choose a script</h3><div class="script-options">' + options.map(o => `<article><h3>${esc(o.label)}</h3><p class="copy">${esc(o.script)}</p>
@@ -135,6 +153,10 @@ export function editor(station,spot,{options,canWrite,clients,audio,revisions,fi
             <div class="timing"><span id="word-count">${words} ${words===1?'word':'words'}</span>
               <span id="read-clock" data-rate="${WORDS_PER_SECOND}">About ${Math.ceil(words / WORDS_PER_SECOND)} sec to read</span>
               <span id="slot-fit"></span></div>
+            <div class="script-utilities">
+              <button type="button" class="link" id="start-read" hidden>${icon('clock',16)} Rehearse</button>
+              ${spot.script?`<a target="_blank" rel="noopener" href="${path}/copy-sheet">${icon('folder',16)} Print saved script</a>`:''}
+            </div>
             <details id="spoken-view" hidden><summary>Check how numbers and dates read aloud</summary><p class="copy"></p></details>
             ${brand?.disclaimer?`<div class="script-terms" hidden><p class="copy">${esc(brand.disclaimer)}</p>
               <button type="button" class="quiet">Add client disclaimer</button></div>`:''}
@@ -154,10 +176,11 @@ export function editor(station,spot,{options,canWrite,clients,audio,revisions,fi
       <aside class="spot-sidebar">
         <div class="step-line">${stage('Script',1,!!spot.script,'script')}${stage('Voice',2,recorded,'recording')}${stage('Review',3,done,recorded?'client-review':'')}</div>
         ${snap}${clientPanel}
+        ${history?'<section>'+history+'</section>':''}
         ${revisions}
         ${!spot.client && clients.length ? `<section><details><summary>Attach this spec spot to a client</summary><form method="post" action="${path}/attach">
         <label>Client<select name="client">${clients.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></label>
         <button>Attach spot</button></form></details></section>` : ''}
       </aside>
-    </div><script defer src="/editor-tools.js"></script>`,station,{library:true});
+    </div>${rehearsal()}<script defer src="/editor-tools.js"></script>`,station,{library:true});
 }

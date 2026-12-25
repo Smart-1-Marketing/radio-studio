@@ -1,5 +1,6 @@
 // Shared line icons. Only constant paths are interpolated into the markup.
 const strokes = {
+  bell:'M18 9a6 6 0 0 0-12 0c0 5-2 6-2 8h16c0-2-2-3-2-8M10 20q2 3 4 0',
   library:'M3 4v16M8 4v16M13 4v16M17 5l4 14',
   people:'M2 20v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0M17 4a4 4 0 0 1 0 7M19 14q3 1 3 5',
   levels:'M4 19V9M10 19V4M16 19v-6M22 19V7',

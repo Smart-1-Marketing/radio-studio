@@ -152,6 +152,18 @@ export function timing(seconds,target) {
   return seconds.toFixed(2)+' s · '+delta+' · '+target+' s slot';
 }
 
+// Base the on-air clock on captured frames. The UI timer can be delayed when
+// the tab is busy. Round time remaining up and elapsed time down.
+export function slotProgress(frames,rate,target) {
+  const remaining=target*rate-frames;
+  const seconds=Math.floor(frames/rate);
+  const elapsed=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0')+'.'+Math.floor((frames%rate)*10/rate);
+  const stage=remaining<=0?'over':remaining<=5*rate?'ending':'reading';
+  const label=remaining>0 ? Math.ceil(remaining/rate)+' sec left' :
+    -remaining<rate/10 ? 'Target reached' : (Math.floor(-remaining*10/rate)/10).toFixed(1)+' sec over';
+  return {elapsed,stage,label,value:Math.min(frames/rate,target)};
+}
+
 function setupExport(panel) {
   const player=document.querySelector('#recording audio[aria-label="Saved recording"]');
   const prepare=panel.querySelector('#prepare-export');

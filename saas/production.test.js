@@ -195,3 +195,111 @@ test('opening a pre-target workspace preserves saved copy and audio and migrates
     } finally { db.close(); }
   }
 });
+
+test('new approvals, feedback and phone receipts update each teammate separately and never cross stations',async t=>{
+  const {db,get,post,team,south,take,link}=await setup(t);
+  const count=async cookie=>(await (await get('/updates/count',cookie)).json()).unread;
+  assert.equal((await get('/updates','')).headers.get('location'),'/login');
+  assert.equal(await count(),0);
+  const reviewer='Private reviewer';
+  db.prepare('INSERT INTO review_signoffs VALUES(?,?,?)').run(take,reviewer,Date.now());
+  const inbox=await (await get('/updates')).text();
+  assert.match(inbox,/Approved/);
+  assert.match(inbox,/Book launch/);
+  assert.doesNotMatch(inbox,new RegExp(reviewer+'|'+take+'|'+link+'|Private offer'));
+  assert.equal(await count(),1);
+  assert.equal(await count(team),1);
+  assert.equal(await count(south),0);
+  const through=inbox.match(/name="through" type="hidden" value="(\d+)"/)[1];
+  assert.equal((await post('/updates/read',{through},south)).status,409);
+  assert.equal((await post('/updates/read',{through:'1e3'})).status,400);
+  assert.equal((await post('/updates/read',{through},team,'http://elsewhere.test')).status,403);
+  const voice=token(),key=token();
+  db.prepare("INSERT INTO takes VALUES(2,?,1,'audio/wav',zeroblob(10),?,?,null,null)").run(voice,key,Date.now()+60000);
+  db.prepare("INSERT INTO snap_receipts VALUES(?,?,'v1','North')").run(voice,Date.now());
+  const review='/review/'+key;
+  assert.equal((await post(review,{decision:'changes',note:'Private comment'},'')).status,303);
+  assert.equal(await count(),3);
+  const response=await post('/updates/read',{through});
+  assert.equal(response.status,303);
+  assert.equal(await count(),2);
+  assert.equal(await count(team),3);
+  const changed=await (await get('/updates')).text();
+  assert.match(changed,/Changes requested/);
+  assert.match(changed,/Recording received/);
+  assert.doesNotMatch(changed,/Private comment/);
+  assert.doesNotMatch(await (await get('/updates',south)).text(),/Book launch|Coffee hour/);
+  assert.doesNotMatch(await (await get(review,'')).text(),/id="updates-bell"/);
+  db.prepare("DELETE FROM review_signoffs WHERE take=?").run(voice);
+  assert.equal(await count(),1);
+  db.prepare('DELETE FROM takes WHERE id=?').run(voice);
+  assert.equal(await count(),0);
+  assert.equal((await post('/updates/read',{through},team)).status,303);
+  assert.equal(await count(team),0);
+  db.exec('DELETE FROM members WHERE id=1');
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM studio_seen WHERE person=1').get().n,0);
+  assert.equal((await get('/updates/count',team)).status,303);
+});
+
+test('updates use stable paging, escaped names and a read marker that cannot move backwards',async t=>{
+  const {db,get,post}=await setup(t);
+  for(let i=0;i<32;i++){
+    const id=db.prepare("INSERT INTO spots (station,title,script,brief) VALUES(1,?,'text','test')").run('New <spot> '+i).lastInsertRowid;
+    const take=token();
+    db.prepare("INSERT INTO takes (spot,id,version,mime,audio,decision) VALUES(?,?,1,'audio/wav',zeroblob(1),'approved')").run(id,take);
+    db.prepare("INSERT INTO review_signoffs VALUES(?,'',?)").run(take,Date.now());
+  }
+  const inbox=await (await get('/updates')).text();
+  assert.equal(inbox.match(/class="update-item unread"/g).length,30);
+  assert.match(inbox,/New &lt;spot&gt; 31/);
+  const cursor=inbox.match(/href="(\/updates\?before=\d+)"/)[1];
+  const second=await (await get(cursor)).text();
+  assert.equal(second.match(/class="update-item unread"/g).length,2);
+  assert.doesNotMatch(second,/name="through"/);
+  assert.equal((await post('/updates/read',{through:'32'})).status,303);
+  assert.equal((await post('/updates/read',{through:'3'})).status,303);
+  assert.deepEqual(await (await get('/updates/count')).json(),{unread:0});
+});
+
+test('script history keeps only the last ten edits and stays out of client links and exports',async t=>{
+  const {db,get,post,south,team}=await setup(t);
+  const url='/spots/2';
+  for(let i=0;i<12;i++){
+    const html=await (await get(url)).text();
+    const fields=editFields(html,url+'/script');
+    const saved=await post(url+'/script',{...fields,script:'Offer '+i+' <draft>'});
+    assert.equal(saved.status,303);
+  }
+  const earlier=await (await get(url,team)).text();
+  assert.match(earlier,/Earlier scripts \(10\)/);
+  assert.match(earlier,/Offer 1 &lt;draft&gt;/);
+  assert.doesNotMatch(earlier,/Offer 0 |Fresh coffee|<draft>/);
+  assert.equal((await get(url,south)).status,404);
+  assert.equal(await (await get(url+'/script.txt')).text(),'Offer 11 <draft>');
+  const link=token();
+  db.prepare(`INSERT INTO takes (spot,id,version,mime,audio,review,expires)
+    VALUES(2,?,13,'audio/mpeg',zeroblob(1),?,?)`).run(token(),link,Date.now()+60000);
+  const client=await (await get('/review/'+link,'')).text();
+  assert.match(client,/Offer 11 &lt;draft&gt;/);
+  assert.doesNotMatch(client,/Earlier scripts|Offer 1 |Offer 10 /);
+  const fork=await post(url+'/script',{...editFields(earlier,url+'/script'),script:'Go back to an earlier offer.'});
+  assert.notEqual(fork.headers.get('location').split('?')[0],url);
+  assert.doesNotMatch(await (await get(fork.headers.get('location'))).text(),/Earlier scripts/);
+  assert.equal(db.prepare('SELECT COUNT(*) n FROM script_history').get().n,10);
+});
+
+test('printable script is station-only, identifies the correct slot and contains no production controls or private notes',async t=>{
+  const {get,team,south,link,take}=await setup(t);
+  const route='/spots/1/copy-sheet';
+  assert.equal((await get(route,'')).status,303);
+  assert.equal((await get(route,south)).status,404);
+  assert.equal((await get('/spots/4/copy-sheet',team)).status,404);
+  const sheet=await get(route,team);
+  assert.equal(sheet.status,200);
+  assert.equal(sheet.headers.get('cache-control'),'no-store');
+  const text=await sheet.text();
+  assert.match(text,/North · Lantern Books/);
+  assert.match(text,/Version 1 · 15s target/);
+  assert.match(text,/Get 15% off &amp; save/);
+  assert.doesNotMatch(text,new RegExp('Private offer|engineer@|/review/|<form|'+link+'|'+take));
+});

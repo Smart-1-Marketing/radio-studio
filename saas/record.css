@@ -21,14 +21,28 @@
 #prompter { margin:1rem 0; padding:.5rem 0; border-block:1px solid #ffffff24; }
 #prompter summary { color:#eef6fa; width:fit-content; font-size:.95rem; }
 #prompter p { margin:.6rem 0; max-height:min(40vh,20rem); overflow-y:auto; font-size:clamp(1.18rem,2vw,1.55rem); line-height:1.55; }
-#record-actions.on-air #prompter p { max-height:min(34vh,18rem); }
+#record-actions:is(.on-air,.counting) #prompter p { max-height:min(34vh,18rem); }
 .mic-bar { margin-top:.65rem; }
 #record { color:#171f23; background:#ff815e; border-color:transparent; padding-inline:1.3rem; }
 #record:hover { background:#ff9d81; }
-#record::before { content:''; width:.8rem; height:.8rem; border-radius:50%; background:#822410; }
+#record::before { content:''; flex:none; width:.8rem; height:.8rem; border-radius:50%; background:#822410; }
 .on-air #record { background:#ffded3; }
 .on-air #record::before { border-radius:2px; }
-.mic-clock { font:700 .9rem var(--mono); color:#adc3ca; }
+.mic-clock { font:700 .9rem var(--mono); font-variant-numeric:tabular-nums; color:#adc3ca; }
+.mic-deck :focus-visible { outline-color:#8df1cc; }
+.count-in { display:flex; align-items:center; gap:.55rem; min-height:2.25rem; margin:0; color:#e0eaf0; font-size:.9rem; cursor:pointer; }
+.count-in input { width:1.2rem; height:1.2rem; margin:0; accent-color:#8df1cc; cursor:pointer; }
+#record-actions.counting #record { background:#d3e3ee; }
+.counting #record::before { display:none; }
+#count-cue { text-align:center; font:750 2.15rem/2.5rem var(--mono); color:#8df1cc; }
+#record-actions { --slot-color:#8df1cc; }
+#record-actions[data-stage=ending] { --slot-color:#ffdb82; }
+#record-actions[data-stage=over] { --slot-color:#ffa887; }
+#record-actions.on-air #mic-target { color:var(--slot-color); }
+#slot-progress { display:block; width:100%; height:.4rem; appearance:none; border:0; background:#37526a; border-radius:1rem; margin-top:.7rem; overflow:hidden; }
+#slot-progress::-webkit-progress-bar { background:transparent; }
+#slot-progress::-webkit-progress-value { background:var(--slot-color); border-radius:1rem; }
+#slot-progress::-moz-progress-bar { background:var(--slot-color); border-radius:1rem; }
 #record-time { color:white; font-size:1.15rem; }
 #record-actions meter { display:block; width:100%; height:.9rem; margin-top:.5rem; }
 #record-status { margin:.8rem 0 0; font-size:.9rem; color:#d3e3ee; }
@@ -75,7 +89,10 @@
   #record,.take-actions button { width:100%; }
   #record-preview .take-actions > a { margin:auto; }
   .mic-line { font-size:.72rem; }
+  #record { padding-inline:.5rem; }
+  #record-actions:not(.on-air,.counting) .mic-clock { display:none; }
   #record-actions.on-air #live-levels { display:none; }
+  #record-actions.on-air .mic-line { letter-spacing:normal; gap:.25rem .5rem; }
   .snap-consent { padding:.7rem; }
 }
 .prompter-settings { display:flex; align-items:center; justify-content:space-between; gap:.55rem; flex-wrap:wrap; }
@@ -87,7 +104,6 @@
 }
 .parent-audio { display:flex; flex-wrap:wrap; align-items:center; gap:.55rem .9rem; padding:.85rem 0; border-bottom:1px solid var(--line); }
 .parent-audio small { flex:1 1 15rem; min-width:0; }
-#mic-target.over-time { color:#ffa887; }
 .compare-takes { margin:1rem 0; }
 .compare-takes ul { margin:0; list-style:none; padding:0; }
 .compare-takes li { padding:.8rem; margin-top:.65rem; border-radius:.9rem; border:1px solid var(--line); background:#f8faf9; overflow-wrap:anywhere; }

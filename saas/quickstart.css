@@ -213,3 +213,43 @@ main:has(#quickstart) .account-status { margin-bottom:1rem; }
   #promo-dialog textarea { height:6.4rem; }
   #promo-preview label { padding:.5rem; }
 }
+#quickstart #start-shorten { padding:.25rem .6rem; background:#ffffff13; min-height:2rem; }
+#start-time { margin-right:auto; }
+.start-dialog {
+  width:min(93vw,69rem); max-height:91dvh; padding:clamp(1.1rem,3vw,2rem);
+  border:0; background:#f7f7f3; color:#122235; border-radius:1.4rem;
+}
+.start-dialog::backdrop { background:#081324aa; backdrop-filter:blur(5px); }
+.start-dialog .link { color:#122235; }
+.start-dialog h2 { margin:0; }
+.start-dialog>p { color:var(--muted); font-size:.94rem; }
+.start-directions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:1rem; }
+.start-directions article {
+  display:flex; flex-direction:column; gap:.8rem;
+  background:white; border-radius:1rem; padding:1.2rem; border:1px solid #dae3df;
+}
+.start-directions h3 { display:flex; align-items:center; gap:.5rem; }
+.start-dialog output { display:block; font-size:.89rem; font-weight:750; color:#13674f; }
+.start-dialog .too-long { color:#9f3815; }
+.start-directions small { color:#8e3d22; font-weight:680; }
+.start-directions p,#cut-text { margin:0 0 auto; line-height:1.65; white-space:pre-wrap; overflow:auto; max-height:47dvh; }
+.start-directions .selected { color:white; background:#122235; border-color:#122235; }
+.start-directions .selected output { color:#8df1cc; }
+.start-directions .selected .too-long,.start-directions .selected small { color:#ffc2ab; }
+.start-directions .selected button { opacity:1; background:#22384a; color:#bbe7d8; }
+#cut-dialog { width:min(93vw,40rem); }
+#cut-text { padding:1rem; background:white; color:#122235; font-size:1rem; margin-block:.8rem; border-radius:.8rem; max-height:40dvh; }
+.cut-actions { display:flex; flex-wrap:wrap; gap:.65rem; margin-top:1rem; }
+#cut-extend { color:#122235; background:white; }
+#cut-extend:hover { background:#e9f1ed; }
+@media(max-width:850px) {
+  .start-directions { grid-template-columns:minmax(0,1fr); }
+  .start-directions p { max-height:none; }
+  .start-dialog .start-title { position:sticky; top:-1.12rem; background:#f7f7f3; padding-block:.5rem; }
+  .start-dialog { padding:1.1rem; }
+}
+@media(max-width:420px) {
+  #quickstart .start-share { gap:.2rem; }
+  #quickstart .start-share .link { padding-inline:.34rem; }
+  .cut-actions button { width:100%; }
+}

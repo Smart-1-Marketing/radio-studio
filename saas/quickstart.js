@@ -4,7 +4,7 @@ import { digest, token, transaction } from './db.js';
 import { isExpired } from './plans.js';
 import { sample, tones, example, lengths, voicePaces } from './quickstart-tools.js';
 import { icon as commonIcon } from './icons.js';
-import { esc, page } from './views.js';
+import { esc, page, rehearsal } from './views.js';
 
 const tools = readFileSync(new URL('./quickstart-tools.js', import.meta.url), 'utf8');
 const speech = readFileSync(new URL('../src/services/speech.js', import.meta.url), 'utf8');
@@ -41,18 +41,29 @@ function promoDialog() {
   </dialog>`;
 }
 
-function rehearsal() {
-  return `<dialog id="rehearsal" aria-labelledby="rehearse-title">
-    <div class="start-title"><h2 id="rehearse-title">Read along</h2>
-      <button type="button" id="rehearse-close" autofocus>Close</button></div>
-    <p class="rehearse-help">Follow the highlight out loud. Your microphone stays off.</p>
-    <div id="rehearse-text" tabindex="0"></div>
-    <progress aria-label="Rehearsal progress" id="rehearse-track" value="0" max="1"></progress>
-    <div class="start-title">
-      <span id="rehearse-clock" role="timer"></span>
-      <button type="button" id="rehearse-restart">Restart</button>
-      <button type="button" id="rehearse-pause">Pause</button>
-    </div></dialog>`;
+function scriptDialogs() {
+  const directions = ['conversational','playful','direct'].map(key=>`<article data-style="${key}">
+    <h3>${icon(key)} ${tones[key]}</h3><output></output>
+    <small hidden></small><p tabindex="0"></p><button type="button"></button>
+  </article>`).join('');
+  return `<dialog class="start-dialog" id="compare-dialog" aria-labelledby="compare-title">
+    <div class="start-title"><h2 id="compare-title">Compare styles</h2>
+      <button type="button" class="link" id="compare-close" autofocus>Close</button></div>
+    <p id="compare-hint"></p>
+    <div class="start-directions">${directions}</div>
+  </dialog>
+  <dialog class="start-dialog" id="cut-dialog" aria-labelledby="cut-title">
+    <div class="start-title"><h2 id="cut-title">Review timing</h2>
+      <button type="button" class="link" id="cut-close" autofocus>Cancel</button></div>
+    <p id="cut-note"></p>
+    <output id="cut-time"></output>
+    <p id="cut-text" tabindex="0"></p>
+    <output id="cut-fit"></output>
+    <div class="cut-actions">
+      <button type="button" id="cut-apply">Use shorter read</button>
+      <button type="button" id="cut-extend"></button>
+    </div>
+  </dialog>`;
 }
 
 function renderStart(station,clients=[],trial=false,selected=null,draftKey='') {
@@ -123,6 +134,7 @@ function renderStart(station,clients=[],trial=false,selected=null,draftKey='') {
         <div class="start-title">
           <h2><span>02</span> Your script</h2>
           <div class="start-share">
+            <button type="button" class="link" id="start-compare" hidden>Compare</button>
             <button type="button" class="link" id="demo-copy" aria-label="Copy script" title="Copy script" disabled>${icon('copy')}<span>Copy</span></button>
             <button type="button" class="link" id="demo-download" aria-label="Download .txt" title="Download .txt" disabled>${icon('download')}<span>.txt</span></button>
           </div>
@@ -148,6 +160,7 @@ function renderStart(station,clients=[],trial=false,selected=null,draftKey='') {
           <div class="start-readout">
             <output id="start-time" data-rate="${WORDS_PER_SECOND}"></output>
             <span id="start-fit"></span>
+            <button type="button" class="link" id="start-shorten" hidden>Review timing</button>
           </div>
           <svg id="start-wave" aria-hidden="true" viewBox="0 0 600 44" preserveAspectRatio="none"></svg>
         </div>
@@ -163,6 +176,7 @@ function renderStart(station,clients=[],trial=false,selected=null,draftKey='') {
     ${demo?'</fieldset>':'</form>'}
     ${rehearsal()}
     ${promoDialog()}
+    ${scriptDialogs()}
     <script type="module" src="/quickstart-tools.js"></script>`,station,{library:true});
 }
 

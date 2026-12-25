@@ -1,4 +1,4 @@
-import { readPCM, micPCM, analyze, selectionPeak, gainToTarget, cutWav, timing } from './audio-tools.js';
+import { readPCM, micPCM, analyze, selectionPeak, gainToTarget, cutWav, timing, slotProgress } from './audio-tools.js';
 
 (() => {
   const controls = document.querySelector('#record-actions');
@@ -12,6 +12,9 @@ import { readPCM, micPCM, analyze, selectionPeak, gainToTarget, cutWav, timing }
   const record = controls.querySelector('#record');
   const message = controls.querySelector('#record-status');
   const elapsed = controls.querySelector('#record-time');
+  const countIn = controls.querySelector('#count-in');
+  const cue = controls.querySelector('#count-cue');
+  const progress = controls.querySelector('#slot-progress');
   const level = controls.querySelector('meter');
   const prompter = controls.querySelector('#prompter');
   const words=prompter.querySelector('p');
@@ -32,14 +35,23 @@ import { readPCM, micPCM, analyze, selectionPeak, gainToTarget, cutWav, timing }
     const busy = Boolean(capture || take || saving || reading);
     if (script) script.readOnly = busy;
     record.hidden = Boolean(take);
-    record.disabled = saving || reading || Boolean(capture && !capture.ready);
-    record.textContent = capture?.ready ? 'Stop recording' : 'Record with microphone';
+    record.disabled = saving || reading || Boolean(capture?.stopping);
+    record.textContent = capture?.stopping ? 'Finishing…' : capture?.ready ? 'Stop recording' :
+      capture?.counting ? 'Cancel countdown' : capture ? 'Cancel' : 'Record with microphone';
     controls.classList.toggle('on-air', Boolean(capture?.ready));
     level.hidden = live.hidden = !capture?.ready;
-    label.textContent=capture?.ready?'Recording':take?'Local preview':reading?'Reading WAV':'Ready to record';
-    if (!snap && !capture?.ready) {
-      countdown.textContent=target+' sec slot';
-      countdown.classList.remove('over-time');
+    label.textContent=capture?.ready?'Recording':capture?.counting?'Get ready':capture?'Mic setup':
+      take?'Local preview':reading?'Reading WAV':'Ready to record';
+    if (!snap) {
+      countIn.parentElement.hidden=busy;
+      cue.hidden=!capture?.counting;
+      progress.hidden=!capture?.ready;
+      controls.classList.toggle('counting',Boolean(capture?.counting));
+      if (!capture?.ready) {
+        countdown.textContent=target+' sec slot';
+        progress.value=0;
+        delete controls.dataset.stage;
+      }
     }
     controls.classList.toggle('has-take',Boolean(take));
     if (edit) edit.querySelector('fieldset').disabled=saving;
@@ -50,7 +62,7 @@ import { readPCM, micPCM, analyze, selectionPeak, gainToTarget, cutWav, timing }
     if (previous) previous.disabled = busy;
     if (consent) consent.disabled = saving;
     discard.disabled = saveButton.disabled = saving;
-    if (busy) window.addEventListener('beforeunload',warn);
+    if (capture?.ready || take || saving) window.addEventListener('beforeunload',warn);
     else window.removeEventListener('beforeunload',warn);
   }
   function warn(event) {
@@ -373,38 +385,130 @@ import { readPCM, micPCM, analyze, selectionPeak, gainToTarget, cutWav, timing }
   function finish(session,reason) {
     if (capture!==session) return;
     release(session);
-    prompter.open = false;
+    prompter.open = session.samples ? false : session.wasOpen;
     message.textContent = reason || 'No audio was captured. Try recording again.';
     if (session.samples) {
       loadClip(micPCM(session.chunks,session.context.sampleRate,session.samples));
       message.textContent = reason || (snap ? 'Your take is on this device. Listen before you send it.'
         : 'Your take is on this device. Save it to add it to this spot.');
-    }
+    } else clock(0);
     updateControls();
+  }
+  function cancelSetup() {
+    if (capture && !capture.ready) finish(capture,'Canceled. No audio was recorded.');
   }
   window.addEventListener('pagehide',()=>{
     if (capture) finish(capture,'Recording interrupted.');
   });
+  // Never begin a new take in the background or leave a pending count-in.
+  document.addEventListener('visibilitychange',()=>{
+    if (document.hidden) cancelSetup();
+  });
+  document.addEventListener('keydown',event=>{
+    if (event.key==='Escape' && !document.querySelector('dialog[open]')) cancelSetup();
+  });
+  // The same focused button starts and stops via Space or Enter. Holding a
+  // key should never trigger the second action or discard a take.
+  controls.addEventListener('keydown',event=>{
+    if (event.repeat && event.target.matches('button') && ['Enter',' '].includes(event.key)) event.preventDefault();
+  });
+  document.addEventListener('play',event=>{
+    if (capture && event.target.tagName==='AUDIO') event.target.pause();
+  },true);
 
+  function showProgress(session) {
+    const rate=session.context.sampleRate;
+    if (snap) return clock(Math.floor(session.samples/rate));
+    const time=slotProgress(session.samples,rate,target);
+    elapsed.textContent=time.elapsed;
+    countdown.textContent=time.label;
+    progress.value=time.value;
+    if (controls.dataset.stage===time.stage) return;
+    controls.dataset.stage=time.stage;
+    // Announce only milestones. Repeating the timer would drown out the read.
+    if (time.stage==='ending') message.textContent=time.label+' in the slot. Recording continues.';
+    if (time.stage==='over') message.textContent='Slot reached. Keep reading or stop when ready. Limit 90 seconds.';
+  }
+
+  function begin(session) {
+    const {context,stream}=session;
+    const node = session.node = new AudioWorkletNode(context,'station-microphone');
+    node.onprocessorerror = session.interrupted;
+    session.timeout = setTimeout(session.interrupted,91000);
+    let peak = 0;
+    node.port.onmessage = ({data}) => {
+      if (capture!==session) return;
+      if (data==='done') return finish(session);
+      session.chunks.push(data);
+      session.samples += data.length;
+      for (const sample of data) peak = Math.max(peak,Math.abs(sample));
+    };
+    level.value = 0;
+    levels.fill(0);
+    draw(live,levels);
+    session.timer = setInterval(()=>{
+      level.value = Math.sqrt(peak/32768);
+      levels.copyWithin(0,1);
+      levels[levels.length-1]=peak/32768;
+      draw(live,levels);
+      peak = 0;
+      showProgress(session);
+      scrollPrompter(session);
+    },100);
+    context.createMediaStreamSource(stream).connect(node);
+    node.connect(context.destination);
+    session.ready = true;
+    session.counting = false;
+    resetScroll();
+    updateControls();
+    checkScroll();
+    showProgress(session);
+    message.textContent = 'Recording. Stops automatically after 90 seconds.';
+  }
+  function unavailable(session) {
+    if (capture!==session) return;
+    finish(session,snap ? 'Microphone unavailable. Allow microphone access in this browser and try again.'
+      : 'Microphone unavailable. Allow microphone access or upload a WAV.');
+    if (options) options.open = true;
+  }
+  function countDown(session,seconds) {
+    if (capture!==session) return;
+    if (document.hidden) return cancelSetup();
+    if (!seconds) {
+      // Connect the audio graph only after the count. Setup audio never
+      // enters the worklet, the take or its 90-second limit.
+      try { begin(session); } catch { unavailable(session); }
+      return;
+    }
+    cue.textContent=seconds;
+    message.textContent='Recording starts in '+seconds+'…';
+    session.timeout=setTimeout(()=>countDown(session,seconds-1),1000);
+  }
   record.onclick = async () => {
     if (capture?.ready) {
-      record.disabled = true;
-      capture.node.port.postMessage('stop');
+      const session=capture;
+      if (session.stopping) return;
+      session.stopping=true;
+      updateControls();
+      session.node.port.postMessage('stop');
       // A suspended audio context may never deliver its final worklet message.
-      const session = capture;
       clearTimeout(session.timeout);
       session.timeout = setTimeout(()=>finish(session),1000);
       return;
     }
-    if (capture || take || saving || reading) return;
-    const session = capture = {chunks:[],samples:0};
-    document.querySelector('#recording > audio')?.pause();
+    if (capture) return cancelSetup();
+    if (take || saving || reading || controls.disabled) return;
+    const session = capture = {chunks:[],samples:0,wasOpen:prompter.open};
+    for (const audio of document.querySelectorAll('audio')) audio.pause();
     clock(0);
     updateControls();
     message.textContent = 'Allow microphone access to begin.';
     try {
-      const context = session.context = new AudioContext({sampleRate:44100});
+      // The Snap receiver validates 44.1 kHz mono. Studio mics use the
+      // same 48 kHz sample rate as the delivery WAV.
+      const context = session.context = new AudioContext({sampleRate:snap?44100:48000});
       await context.resume();
+      if (capture!==session) return;
       await context.audioWorklet.addModule('/microphone.js');
       if (capture!==session) return;
       const stream = await navigator.mediaDevices.getUserMedia({audio:true});
@@ -413,52 +517,16 @@ import { readPCM, micPCM, analyze, selectionPeak, gainToTarget, cutWav, timing }
         return;
       }
       session.stream = stream;
-      const node = session.node = new AudioWorkletNode(context,'station-microphone');
-      const interrupted = () => finish(session,'Microphone disconnected. Check this take before continuing.');
-      stream.getAudioTracks()[0].onended = interrupted;
-      node.onprocessorerror = interrupted;
-      // Release the microphone even if the worklet stops delivering samples.
-      session.timeout = setTimeout(interrupted,91000);
-      let peak = 0;
-      node.port.onmessage = ({data}) => {
-        if (data==='done') return finish(session);
-        session.chunks.push(data);
-        session.samples += data.length;
-        for (const sample of data) peak = Math.max(peak,Math.abs(sample));
-      };
-      level.value = 0;
-      levels.fill(0);
-      session.timer = setInterval(()=>{
-        level.value = Math.sqrt(peak/32768);
-        levels.copyWithin(0,1);
-        levels[levels.length-1]=peak/32768;
-        draw(live,levels);
-        peak = 0;
-        const seconds=Math.floor(session.samples/context.sampleRate);
-        clock(seconds);
-        if (!snap) {
-          countdown.textContent=seconds<target?(target-seconds)+' sec left':
-            seconds===target?'Target reached':(seconds-target)+' sec over';
-          countdown.classList.toggle('over-time',seconds>=target);
-        }
-        scrollPrompter(session);
-      },100);
-      context.createMediaStreamSource(stream).connect(node);
-      node.connect(context.destination);
-      session.ready = true;
+      session.interrupted = () => finish(session,'Microphone disconnected. Check this take before continuing.');
+      stream.getAudioTracks()[0].onended=session.interrupted;
+      session.counting=Boolean(countIn?.checked);
       prompter.open = true;
-      checkScroll();
       words.scrollTop=0;
-      resetScroll();
       updateControls();
+      checkScroll();
+      countDown(session,session.counting?3:0);
       controls.scrollIntoView({block:'center'});
-      message.textContent = 'Recording. Stops automatically after 90 seconds.';
-    } catch {
-      if (capture!==session) return;
-      finish(session,snap ? 'Microphone unavailable. Allow microphone access in this browser and try again.'
-        : 'Microphone unavailable. Allow microphone access or upload a WAV.');
-      if (options) options.open = true;
-    }
+    } catch { unavailable(session); }
   };
   updateControls();
 })();

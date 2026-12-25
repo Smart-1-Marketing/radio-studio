@@ -290,3 +290,57 @@ blockquote.copy { margin:.8rem 0 1rem; padding:.7rem 1rem; background:#fff2e6; b
 .revision-feedback a { font-weight:700; }
 blockquote button.cue { padding:0; margin:0; font-family:var(--mono); }
 #client-review .share-actions .quiet { flex:1 1 8rem; width:auto; }
+
+/* Incoming client decisions and phone takes */
+#updates-bell { position:relative; display:grid; place-items:center; min-width:40px; min-height:40px; color:var(--ink); border-radius:12px; }
+#updates-bell:hover,#updates-bell[aria-current] { background:#e3f5ef; }
+#updates-bell span { position:absolute; top:0; right:-.2rem; font-size:.7rem; font-weight:800; text-align:center; min-width:1.18rem; line-height:1.18rem; padding-inline:.2rem; border-radius:1rem; background:#ff825d; box-shadow:0 0 0 2px white; }
+.inbox-head,.update-item,.update-action { display:flex; align-items:center; gap:.65rem; }
+.inbox-head { justify-content:space-between; font-size:.93rem; color:var(--muted); margin-bottom:1rem; }
+.inbox-head p { margin:0; }
+.inbox ul { list-style:none; padding:0; background:white; border:1px solid var(--line); border-radius:1.25rem; overflow:hidden; }
+.update-item { gap:1.1rem; padding:1.5rem; text-decoration:none; color:var(--ink); }
+.update-item div { min-width:0; overflow-wrap:anywhere; }
+.update-item strong { display:flex; gap:.55rem; align-items:center; flex-wrap:wrap; font-size:1.07rem; letter-spacing:-.025em; }
+.update-item p { margin:.12rem 0; font-size:.95rem; }
+.update-icon { display:grid; place-items:center; width:3.2rem; height:3.2rem; flex-shrink:0; border-radius:1.1rem; }
+.state-voice { background:#e6e9fc; color:#46417f; }
+.update-item.unread { background:#f7fcfa; }
+.update-item:hover { background:#edf5f2; color:var(--ink); }
+.update-item:focus-visible { outline-offset:-4px; }
+.inbox li+li { border-top:1px solid var(--line); }
+.fresh { color:#145a46; background:#c4f6e2; border-radius:1rem; padding:.1rem .6rem; font-size:.74rem; letter-spacing:0; }
+.update-action { margin-left:auto; color:#28506a; font-size:.85rem; font-weight:750; flex:none; }
+.empty-updates { padding:3rem 1.5rem; text-align:center; }
+@media(max-width:1000px) { .mast-inner:has(.studio-nav-tools) { gap:.7rem; } }
+@media(max-width:700px) {
+  .update-item { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:start; gap:.6rem .9rem; padding:1.1rem; }
+  .update-action { grid-column:2; margin-left:0; }
+  .update-icon { width:2.3rem; height:2.3rem; border-radius:.8rem; }
+}
+@media(max-width:460px) {
+  .studio-nav-tools { gap:.25rem; }
+  .studio-nav-tools .trial-chip { display:none; }
+  #updates-bell { margin-right:.3rem; }
+  .mast-inner:has(.studio-nav-tools) { gap:.35rem; }
+  .account-menu .trial-chip { display:block; margin-top:.55rem; }
+}
+@media(min-width:461px) { .account-menu .trial-chip { display:none; } }
+.script-history small,.script-history time { display:block; color:var(--muted); font-size:.8rem; font-weight:550; }
+.script-history details { padding-block:.55rem; margin:.55rem 0 0; border-top:1px solid var(--line); }
+.script-history details p { max-height:15rem; overflow:auto; }
+.script-utilities,.print-tools { display:flex; align-items:center; gap:1rem; flex-wrap:wrap; }
+.script-utilities a,.script-utilities button.link { font-size:.84rem; padding:0; font-weight:700; display:inline-flex; align-items:center; gap:.4rem; min-height:34px; }
+.script-utilities button.link:disabled { opacity:.55; }
+.script-utilities .link:hover { background:transparent; }
+.copy-sheet { margin:auto; max-width:48rem; }
+.print-tools { justify-content:space-between; margin:0 0 3rem; }
+.sheet-meta { padding-bottom:1rem; border-bottom:2px solid var(--ink); color:var(--muted); font-weight:650; }
+.copy-sheet .copy { font-size:1.35rem; line-height:1.75; }
+@media print {
+  body:has(.copy-sheet) { background:white; color:black; }
+  body:has(.copy-sheet) :is(.mast,.skip,.print-tools) { display:none; }
+  main:has(.copy-sheet) { padding:0; }
+  .copy-sheet h1 { font-size:24pt; break-after:avoid; }
+  .copy-sheet .copy { font-size:14pt; line-height:1.65; orphans:3; widows:3; }
+}
