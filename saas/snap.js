@@ -1,3 +1,4 @@
+import { qrLink, shareDraft } from './handoff.js';
 import express from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { digest, token, transaction } from './db.js';
@@ -116,7 +117,9 @@ export function stationSnap(app,db,origin) {
       <p class="overline">Smart 1 Snap · ${esc(spot.title)}</p>
       <p>Send this link privately to the person reading your script. Anyone with the link can see the script and submit one recording within seven days.</p>
       <label>Private phone recording link<input id="review-link" readonly value="${esc(origin)}/snap#${key}"></label>
-      <button id="copy-link" data-label="Recording link">Copy link</button> <span id="copy-status" role="status"></span>
+      <div class="share-actions"><button id="copy-link" data-label="Recording link">Copy link</button>
+        ${shareDraft(origin+'/snap#'+key,spot.title,'speaker')}</div> <span id="copy-status" role="status"></span>
+      ${qrLink(origin+'/snap#'+key,'Speaker invitation')}
       <p>Copy it before leaving this page. You can close the link and issue a new one from the spot.</p>
       <a href="/spots/${spot.id}#snap">Back to the commercial</a>
       <script defer src="/editor-tools.js"></script></section>`,req.station));

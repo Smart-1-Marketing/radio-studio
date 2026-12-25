@@ -2,95 +2,167 @@ import { readFileSync } from 'node:fs';
 import { WORDS_PER_SECOND } from '../src/services/speech.js';
 import { digest, token, transaction } from './db.js';
 import { isExpired } from './plans.js';
-import { sample, tones } from './quickstart-tools.js';
+import { sample, tones, example, lengths, voicePaces } from './quickstart-tools.js';
+import { icon as commonIcon } from './icons.js';
 import { esc, page } from './views.js';
 
 const tools = readFileSync(new URL('./quickstart-tools.js', import.meta.url), 'utf8');
+const speech = readFileSync(new URL('../src/services/speech.js', import.meta.url), 'utf8');
 
-function demoActions() {
-  return `<div class="demo-actions">
-    <button type="button" id="demo-copy" disabled>Copy script</button>
-    <button type="button" id="demo-download" disabled>Download .txt</button>
-  </div>
-  <small id="demo-result" role="status"></small>
-  <a id="demo-trial" class="button light" href="/trial">Start a free trial <span aria-hidden="true">→</span></a>
-  <small id="demo-privacy">Your draft stays in this tab. Start your 15-day trial here within 30 minutes to bring it along.</small>`;
+const symbols = {
+  conversational:'M21 11c0 4.5-4 8-9 8l-5 2 .8-3C4.9 16.7 3 14 3 11c0-4.5 4-8 9-8s9 3.5 9 8ZM8 11h.1M12 11h.1M16 11h.1',
+  playful:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM8 10h.2M14 10l1-1 1 1M8 14q4 5 8 0',
+  direct:'M14 3 4 14h7l-1 7 10-11h-7l1-7Z',
+  custom:'M15 5 19 9M4 20l5-1L21 7l-4-4L5 15l-1 5Z',
+  rewind:'M4 8V3M4 8h5M4 8a9 9 0 1 1 0 8',
+  options:'M3 7h4M11 7h10M3 17h10M17 17h4M11 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0ZM17 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0Z',
+  timer:'M20 14a8 8 0 1 1-16 0 8 8 0 1 1 16 0ZM10 2h4M12 10v4l3 2M18 8l2-2'
+};
+
+function icon(key) {
+  if (!symbols[key]) return commonIcon(key,18);
+  return `<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${symbols[key]}"></path></svg>`;
 }
 
-function demoFallback() {
-  return `<section id="demo-fallback"><h2>Sample script</h2>
-    <p>${esc(sample('conversational','Juniper Coffee','Bring a friend on Saturday and get two coffees for the price of one.','Visit us on Oak Street before noon.'))}</p>
-    <p>Enable JavaScript to try your own brief and compare scripts on this page.</p>
-    <a class="button light" href="/trial">Start a free trial</a></section>`;
+function promoDialog() {
+  return `<dialog id="promo-dialog" aria-labelledby="promo-title">
+    <div class="start-title"><h2 id="promo-title">Paste a promo</h2>
+      <button type="button" class="link" id="promo-close">Cancel</button></div>
+    <p>Paste flyer, email or website text. Suggestions stay in your browser.</p>
+    <label>Original text<textarea id="promo-source" rows="4" maxlength="10000" placeholder="Save 20% on all books. This Saturday only. Visit us on Main Street. Terms apply." autofocus></textarea></label>
+    <fieldset id="promo-preview" hidden>
+      <legend>Choose the lines to use</legend>
+      ${Object.entries({offer:'Offer',timing:'Dates',disclaimer:'Terms',cta:'Call to action'}).map(([key,label])=>
+        `<label><input type="checkbox" data-promo="${key}"><strong>${label}</strong><span></span></label>`).join('')}
+      <small>Check details before replacing the offer or call to action. Your manual edits stay intact.</small>
+    </fieldset>
+    <p id="promo-message" role="status"></p>
+    <button type="button" class="button light" id="promo-apply" disabled>Apply to brief ${icon('arrow')}</button>
+  </dialog>`;
 }
 
-function renderStart(station, clients=[], trial=false, selected=null) {
+function rehearsal() {
+  return `<dialog id="rehearsal" aria-labelledby="rehearse-title">
+    <div class="start-title"><h2 id="rehearse-title">Read along</h2>
+      <button type="button" id="rehearse-close" autofocus>Close</button></div>
+    <p class="rehearse-help">Follow the highlight out loud. Your microphone stays off.</p>
+    <div id="rehearse-text" tabindex="0"></div>
+    <progress aria-label="Rehearsal progress" id="rehearse-track" value="0" max="1"></progress>
+    <div class="start-title">
+      <span id="rehearse-clock" role="timer"></span>
+      <button type="button" id="rehearse-restart">Restart</button>
+      <button type="button" id="rehearse-pause">Pause</button>
+    </div></dialog>`;
+}
+
+function renderStart(station,clients=[],trial=false,selected=null,draftKey='') {
   const demo = !station;
+  const profile = clients.find(c=>c.id===selected);
   const heading = demo ? 'Try a radio spot' : 'Create a commercial';
-  const saved = clients.map(c => `<option value="${c.id}"${c.id===selected?' selected':''} data-notes="${esc(c.brief_notes)}">${esc(c.name)}</option>`).join('');
-  const styles = Object.entries(tones).map(([key,label]) => `<label>
-    <input type="radio" name="tone" value="${key}"${key==='conversational'?' checked':''}>
-    <span>${label}</span>
-  </label>`).join('');
-  return page(heading, `
+  const saved = clients.map(c => `<option value="${c.id}"${c===profile?' selected':''}
+    data-notes="${esc(c.brief_notes)}" data-cta="${esc(c.cta)}" data-tone="${esc(c.tone)}"
+    data-target="${esc(c.target)}" data-pronunciation="${esc(c.pronunciation)}" data-disclaimer="${esc(c.disclaimer)}">${esc(c.name)}</option>`).join('');
+  const styles = Object.entries(tones).map(([key,label])=>`<label>
+    <input type="radio" name="tone" value="${key}"${key===(profile?.tone || 'conversational')?' checked':''}>
+    <span>${icon(key)}${label}</span></label>`).join('');
+  const targets = lengths.map(n=>`<label><input type="radio" name="target" value="${n}"${n===(profile?.target || 30)?' checked':''}>
+    <span>${n} sec</span></label>`).join('');
+  return page(heading,`
     <div class="start-heading">
-      <h1>${heading}</h1>
-      ${demo ? '<a href="/login">Sign in</a>' : '<a href="/spots/new">Start with a blank draft</a>'}
+      <div><h1>${heading}</h1>
+      <p>${demo?'Change the example or write your own. No account needed.':'Start with an offer, pick a style and make the words yours.'}</p></div>
+      <div class="start-jump">
+        <a href="#script-preview">Jump to script ${icon('down')}</a>
+        ${demo?'<a href="/login">Sign in '+icon('arrow')+'</a>':'<a href="/spots/new">Start with a blank draft '+icon('arrow')+'</a>'}
+      </div>
     </div>
-    ${trial ? '<p class="notice" role="status" id="trial-draft" hidden>Your draft is ready. Review your script, then save it to the studio.</p>' : ''}
-    ${demo ? `<p>Try three styles, edit the words and take your script with you. No account needed.</p>
-      ${demoFallback()}<fieldset id="quickstart" aria-label="Radio script demo" hidden>` :
-      `<form method="post" action="/start" id="quickstart">
+    ${trial?'<p class="notice" role="status" id="trial-draft" hidden>Your draft is ready. Review your script, then save it to the studio.</p>':''}
+    ${demo?`<section id="demo-fallback"><h2>Sample script</h2>
+      <p>${esc(sample('conversational',example.advertiser,example.offer,example.cta))}</p>
+      <p>Enable JavaScript to compare the three styles or try your own brief.</p>
+      <a href="/trial" class="button light">Start a free trial</a></section>
+      <fieldset id="quickstart" aria-label="Radio script demo" hidden>`:
+      `<form method="post" action="/start" id="quickstart" data-draft="${draftKey}" data-initial-client="${profile?.id || 'new'}">
         <input type="hidden" name="request_id" value="${token()}">`}
-      <section>
+      <section class="start-brief">
         <div class="start-title">
           <h2><span>01</span> The brief</h2>
           <button type="button" class="link" id="start-example" hidden>Try an example</button>
         </div>
-        ${demo ? '' : `<label>Client
+        ${demo?'':`<label>Client
           <select name="client">
             <option value="new">Save as a client</option>
             <option value="spec">Spec spot · Skip saving a client</option>
             ${saved?`<optgroup label="Saved clients">${saved}</optgroup>`:''}
-          </select>
-        </label>`}
+          </select></label>`}
         <label id="start-name">Business name
           <input name="advertiser" maxlength="120" placeholder="Juniper Coffee">
         </label>
-        <label>What should listeners know? <span id="start-extra" class="start-optional" hidden>Optional</span>
-          <textarea name="offer" maxlength="1500" rows="3" placeholder="Bring a friend on Saturday and get two coffees for the price of one."></textarea>
+        <div class="start-offer"><label for="start-offer">What should listeners know? <span id="start-extra" class="start-optional" hidden>Optional</span></label>
+          <button type="button" class="link" id="promo-open" hidden>${icon('copy')} Paste promo</button></div>
+        <textarea id="start-offer" name="offer" maxlength="1500" rows="3" placeholder="An offer, an event or a reason to stop by"></textarea>
+        ${demo?'':'<button type="button" class="link" id="start-notes" hidden>Use saved client brief</button>'}
+        <label>Call to action <span class="start-optional">Optional</span>
+          <input name="cta" maxlength="500" value="${esc(profile?.cta)}" placeholder="Visit us on Oak Street before noon.">
         </label>
-        ${demo ? '' : '<button type="button" class="link" id="start-notes" hidden>Use saved client brief</button>'}
-        <label>What should they do? <span class="start-optional">Optional</span>
-          <input name="cta" maxlength="500" placeholder="Visit us on Oak Street before noon.">
-        </label>
+        <fieldset class="start-duration">
+          <legend>Spot length</legend>
+          <div class="start-segments">${targets}</div>
+        </fieldset>
         <details>
-          <summary>More options</summary>
+          <summary>${icon('options')} More options</summary>
           <label>Spot name<input name="title" maxlength="140" placeholder="Named automatically"></label>
+          <label>Rehearsal pace<select name="pace">
+            ${Object.entries(voicePaces).map(([value,label])=>`<option value="${value}"${value==='156'?' selected':''}>${label} · ${value} words per minute</option>`).join('')}
+          </select></label>
+          <small>Pace changes the timing estimate and read-along speed.</small>
         </details>
+        <small id="start-pronunciation" hidden></small>
       </section>
-      <section class="start-copy">
+      <section class="start-copy" id="script-preview" tabindex="-1">
         <div class="start-title">
           <h2><span>02</span> Your script</h2>
-          <div class="start-wave" aria-hidden="true"></div>
+          <div class="start-share">
+            <button type="button" class="link" id="demo-copy" aria-label="Copy script" title="Copy script" disabled>${icon('copy')}<span>Copy</span></button>
+            <button type="button" class="link" id="demo-download" aria-label="Download .txt" title="Download .txt" disabled>${icon('download')}<span>.txt</span></button>
+          </div>
         </div>
         <fieldset>
-          <legend>Choose a style or write your own</legend>
-          <div class="start-tones">${styles}</div>
+          <legend class="start-sr">Choose a style or write your own</legend>
+          <div class="start-segments start-tones">${styles}</div>
         </fieldset>
         <noscript>Leave the script empty for a sample in your chosen style, or type your own copy below.</noscript>
-        <label>Editable script
-          <textarea name="script" rows="7" maxlength="8000" placeholder="Choose a style and enter a business and offer to build your script."></textarea>
-        </label>
-        <div class="start-readout">
-          <output class="timing" id="start-time" data-rate="${WORDS_PER_SECOND}"></output>
-          <button type="button" class="link" id="start-reset" hidden>Use original sample</button>
+        <input type="hidden" name="hook" value="0">
+        <div class="start-script">
+          <textarea name="script" rows="6" maxlength="8000" aria-label="Editable script" placeholder="Choose a style and enter a business and offer to build your script."></textarea>
+          <div class="start-foot">
+            <span id="start-count"></span>
+            <button type="button" class="link" id="start-reset" hidden></button>
+            <button type="button" class="link" id="start-hook" hidden>${icon('rewind')} Try another opening</button>
+            <button type="button" class="link" id="start-undo" hidden>Undo</button>
+          </div>
         </div>
         <small id="start-stale" role="status" hidden>The brief changed. Your edits are still here. Check them before saving.</small>
-        ${demo ? demoActions() : `<button class="button light" type="submit">Save spot and open studio <span aria-hidden="true">→</span></button>
-        <small>Record or upload audio next. Samples use no AI credits.</small>`}
+        <button type="button" class="link" id="start-disclaimer" hidden>Append saved disclaimer</button>
+        <div class="start-meter">
+          <div class="start-readout">
+            <output id="start-time" data-rate="${WORDS_PER_SECOND}"></output>
+            <span id="start-fit"></span>
+          </div>
+          <svg id="start-wave" aria-hidden="true" viewBox="0 0 600 44" preserveAspectRatio="none"></svg>
+        </div>
+        <div class="start-actions">
+          <button type="button" id="start-read" disabled>${icon('timer')} Rehearse</button>
+          ${demo?`<a id="demo-trial" class="button light" href="/trial">Start a free trial ${icon('arrow')}</a>`:
+            `<button class="button light" type="submit">Save spot and open studio ${icon('arrow')}</button>`}
+        </div>
+        <small id="demo-result" role="status"></small>
+        ${demo?'<small id="demo-privacy">Keep this draft in the same tab for 30 minutes. Try the studio free for 15 days.</small>':
+          '<small id="demo-privacy">Record or upload audio next. Samples use no AI credits.</small>'}
       </section>
-    ${demo ? '</fieldset>' : '</form>'}
+    ${demo?'</fieldset>':'</form>'}
+    ${rehearsal()}
+    ${promoDialog()}
     <script type="module" src="/quickstart-tools.js"></script>`,station,{library:true});
 }
 
@@ -106,6 +178,9 @@ function readForm(body) {
       fail(400,'Check the spot details and try again.');
     return text;
   }
+  const target = field('target',2) || '30';
+  const hook = field('hook',1) || '0';
+  if (!lengths.includes(Number(target)) || !/^[0-2]$/.test(hook)) fail(400,'Choose a spot length and script opening.');
   const requestId = field('request_id',64);
   const client = field('client',16);
   const tone = field('tone',20);
@@ -123,7 +198,7 @@ function readForm(body) {
   }
   if (tone==='custom' ? !script : !offer)
     fail(400,tone==='custom'?'Enter your script.':'Tell us what listeners should know.');
-  return {requestId,client,advertiser,offer,cta,tone,script,title};
+  return {requestId,client,advertiser,offer,cta,tone,script,title,target:Number(target),hook:Number(hook)};
 }
 
 function createSpot(db,station,form) {
@@ -142,16 +217,18 @@ function createSpot(db,station,form) {
     db.prepare('INSERT INTO clients(station,name) VALUES (?,?) ON CONFLICT DO NOTHING').run(station,form.advertiser);
     business = db.prepare('SELECT id,name FROM clients WHERE station=? AND name=? COLLATE NOCASE').get(station,form.advertiser);
   } else if (form.client!=='spec') {
-    business = db.prepare('SELECT id,name FROM clients WHERE station=? AND id=?').get(station,form.client);
+    business = db.prepare(`SELECT c.id,c.name,b.disclaimer FROM clients c
+      LEFT JOIN client_brands b ON b.station=c.station AND b.client=c.id
+      WHERE c.station=? AND c.id=?`).get(station,form.client);
     if (!business) fail(404,'This client is unavailable.');
   }
 
   const {offer,cta,tone} = form;
   const title = form.title || business.name+' · '+tones[tone];
   const brief = [business.name, offer || form.script.slice(0,1500), cta].filter(Boolean).join('\n');
-  const script = form.script || sample(tone,business.name,offer,cta);
-  const spot = db.prepare('INSERT INTO spots(station,client,title,brief,script) VALUES (?,?,?,?,?)')
-    .run(station,business.id,title,brief,script).lastInsertRowid;
+  const script = form.script || sample(tone,business.name,offer,cta,form.target,form.hook,business.disclaimer);
+  const spot = db.prepare('INSERT INTO spots(station,client,title,brief,script,target) VALUES (?,?,?,?,?,?)')
+    .run(station,business.id,title,brief,script,form.target).lastInsertRowid;
   db.prepare('INSERT INTO quickstart_requests(station,request_id,fingerprint,spot) VALUES (?,?,?,?)')
     .run(station,form.requestId,fingerprint,spot);
   return spot;
@@ -160,6 +237,7 @@ function createSpot(db,station,form) {
 export function registerDemo(app) {
   // No form or save endpoint on the anonymous page. All previews run in the browser.
   app.get('/demo',(req,res)=>res.send(renderStart()));
+  app.get('/src/services/speech.js',(req,res)=>res.type('js').send(speech));
   app.get('/quickstart-tools.js',(req,res)=>res.type('js').send(tools));
 }
 
@@ -170,15 +248,17 @@ export function registerQuickstart(app,{db}) {
   )`);
   app.get('/start',(req,res)=>{
     if (req.station.expired) return res.redirect(303,'/usage');
-    const clients = db.prepare(`SELECT c.id,c.name,p.brief_notes FROM clients c
+    const clients = db.prepare(`SELECT c.id,c.name,p.brief_notes,b.cta,b.pronunciation,b.disclaimer,b.tone,b.target FROM clients c
       LEFT JOIN client_profiles p ON p.station=c.station AND p.client=c.id
+      LEFT JOIN client_brands b ON b.station=c.station AND b.client=c.id
       WHERE c.station=? ORDER BY c.name COLLATE NOCASE`).all(req.station.id);
     const trial = req.query.from==='trial' && req.station.role==='owner' && req.station.trialEnds && !clients.length
       && !db.prepare('SELECT 1 FROM spots WHERE station=? LIMIT 1').get(req.station.id);
     const selected = req.query.client;
     if (selected!==undefined && !clients.some(c=>String(c.id)===selected))
       fail(404,'This client is unavailable.');
-    res.send(renderStart(req.station,clients,trial && !selected,Number(selected)));
+    const draftKey = digest('radio-draft:'+req.sessionHash+':'+(selected || ''));
+    res.send(renderStart(req.station,clients,trial && !selected,Number(selected),draftKey));
   });
   app.post('/start',(req,res)=>{
     const form = readForm(req.body);

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createApp } from './app.js';
 import { issueInvite, openDatabase } from './db.js';
-import { sample, takeBrief } from './quickstart-tools.js';
+import { sample, takeBrief, example, timing, promoFields } from './quickstart-tools.js';
 
 const origin = 'http://localhost:3100';
 async function setup(t) {
@@ -91,4 +91,39 @@ test('transfer consumes valid drafts once and clears invalid or expired drafts',
   assert.match(copy,/Harbor Books/);
   assert.match(copy,/Signed copies today/);
   assert.match(copy,/Call now/);
+});
+
+test('duration estimates count spoken numbers, preserve calls to action and flag overruns',()=>{
+  const read=timing('Call 555-867-5309',15,156);
+  assert.equal(read.words,11);
+  assert.match(read.spoken,/five five five/);
+  const long=timing('test '.repeat(40),15,156);
+  assert.equal(long.over,true);
+  assert.match(long.fit,/Trim about 1 word$/);
+  assert.ok(timing('test '.repeat(40),15,180).seconds< long.seconds);
+  for (const tone of ['conversational','playful','direct']) {
+    const styles = new Set();
+    for (const target of [15,30,60]) {
+      const words = sample(tone,example.advertiser,example.offer,example.cta,target);
+      styles.add(words);
+      for (const detail of Object.values(example)) assert.ok(words.includes(detail));
+      const {seconds} = timing(words,target,156);
+      assert.ok(seconds<=target && seconds>=target-3);
+    }
+    assert.equal(styles.size,3);
+  }
+});
+
+test('promo suggestions extract complete lines with offer, dates, CTA and terms from pasted text',()=>{
+  const parts={
+    offer:'Save 20% on books under $19.99.',
+    timing:'This Saturday only.',
+    cta:'Call 555-367-5309 or visit harborbooks.com.',
+    disclaimer:'While supplies last. Limit one per customer.'
+  };
+  assert.deepEqual(promoFields(Object.values(parts).join(' ')),parts);
+  const phrase='Visit example.org/sale for the new seasonal catalog.';
+  assert.deepEqual(promoFields(phrase),{offer:'',timing:'',cta:phrase,disclaimer:''});
+  assert.equal(promoFields('   ').offer,'');
+  assert.equal(promoFields('Opening event\nSave 30% Friday only!\nOrder now.').offer,'Save 30% Friday only!');
 });

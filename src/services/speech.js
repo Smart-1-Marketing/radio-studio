@@ -11,7 +11,10 @@ const ONES = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'ei
 const TENS = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
 
 export function numberToWords(n) {
-  n = Math.floor(Math.abs(Number(n) || 0));
+  // Pasted numbers can overflow to Infinity, which never shrinks in recursion.
+  const value = Math.floor(Math.abs(Number(n) || 0));
+  if (!Number.isSafeInteger(value)) return String(n);
+  n = value;
   if (n < 20) return ONES[n];
   if (n < 100) return TENS[Math.floor(n / 10)] + (n % 10 ? `-${ONES[n % 10]}` : '');
   if (n < 1000) return `${ONES[Math.floor(n / 100)]} hundred${n % 100 ? ` ${numberToWords(n % 100)}` : ''}`;
@@ -111,13 +114,14 @@ export function normalizeForSpeech(text, pronunciations = []) {
     'web address');
 
   // 4. Phone numbers, spoken digit by digit with pauses between groups.
-  swap(/(?:\+?1[\s.-])?\(?(\d{3})\)?[\s.-]?(\d{3})[\s.-]?(\d{4})\b/g,
+  swap(/(?:\+?\b1[\s.-]?\(?|\(?\b)(\d{3})\)?[\s.-]?(\d{3})[\s.-]?(\d{4})\b/g,
     (_, a, b, c) => `${digitsToWords(a)}, ${digitsToWords(b)}, ${digitsToWords(c)}`,
     'phone number');
 
   // 5. Money.
-  swap(/\$\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{2}))?/g, (_, whole, cents) => {
+  swap(/\$\s?(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{2}))?/g, (match, whole, cents) => {
     const n = Number(String(whole).replace(/,/g, ''));
+    if (!Number.isSafeInteger(n)) return match;
     const dollars = `${numberToWords(n)} dollar${n === 1 ? '' : 's'}`;
     if (!cents || cents === '00') return dollars;
     return `${dollars} and ${numberToWords(cents)} cents`;
@@ -143,7 +147,7 @@ export function normalizeForSpeech(text, pronunciations = []) {
   // 9. Bare standalone numbers left over (not years).
   swap(/\b(\d{1,3}(?:,\d{3})+|\d{1,3})\b(?!\s?(?:st|nd|rd|th))/g, (m) => {
     const n = Number(m.replace(/,/g, ''));
-    return numberToWords(n);
+    return Number.isSafeInteger(n) ? numberToWords(n) : m;
   }, 'number');
 
   out = out.replace(/\s+/g, ' ').replace(/\s+([,.!?])/g, '$1').trim();

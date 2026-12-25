@@ -169,3 +169,27 @@ test('if saving a commercial fails, the client and retry key roll back with it',
   assert.equal(db.prepare('SELECT count(*) n FROM spots').get().n,1);
   assert.equal(db.prepare('SELECT count(*) n FROM clients').get().n,1);
 });
+
+test('selected duration, alternate opening and saved client defaults carry into a spot',async t=>{
+  const {db,get,post,join} = await setup(t);
+  db.prepare('INSERT INTO clients(station,name) VALUES (?,?)').run(1,'Port Books');
+  db.prepare(`INSERT INTO client_brands(station,client,cta,pronunciation,disclaimer,tone,target)
+    VALUES (1,1,?,?,?,?,15)`).run('Call the store','Port like fort','While supplies last.','playful');
+  const html = await (await get('/start?client=1')).text();
+  assert.match(html,/name="target" value="15" checked/);
+  assert.match(html,/name="tone" value="playful" checked/);
+  assert.match(html,/name="cta"[^>]+value="Call the store"/);
+  assert.match(html,/data-pronunciation="Port like fort"/);
+  assert.doesNotMatch(await (await get('/start',await join('East'))).text(),/Port like fort|Call the store|While supplies last/);
+  const form={...campaign,request_id:token(),client:'1',target:'60',tone:'playful',hook:'1'};
+  for (const field of [{target:'20'},{target:'30s'},{hook:'9'}]) assert.equal((await post({...form,...field})).status,400);
+  const spot = db.prepare('SELECT target,script,brief FROM spots WHERE id=?');
+  const load = response=>spot.get(spotUrl(response).split('/').pop());
+  const generated=load(await post(form));
+  assert.equal(generated.target,60);
+  assert.match(generated.script,/Plot twist/);
+  assert.match(generated.script,/While supplies last\.$/);
+  assert.doesNotMatch(generated.script+generated.brief,/Port like fort/);
+  const own=load(await post({...form,request_id:token(),tone:'custom',script:'My finished read.'}));
+  assert.equal(own.script,'My finished read.');
+});
