@@ -55,7 +55,7 @@ test('compare only matching workspace recordings up through this edition and pin
   assert.match(panel,/In review/);
   assert.match(panel,/Changes requested/);
   assert.match(panel,/Approved/);
-  assert.doesNotMatch(panel,/autoplay|<script|<test>|\/review\//);
+  assert.doesNotMatch(panel,/autoplay|<script|<test>|\/review\//i);
   assert.equal(panel.match(/<audio controls preload="none"/g)?.length,3);
   for (const [id,key] of [[1,first],[2,second],[3,third]]) {
     const url='/spots/'+id+'/audio?take='+key;
