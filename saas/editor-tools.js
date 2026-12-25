@@ -5,6 +5,7 @@ if (words) {
   const clock = document.querySelector('#read-clock');
   const target = Number(form.dataset.target);
   const fit = document.querySelector('#slot-fit');
+  const practice = document.querySelector('#start-read');
   const terms = document.querySelector('.script-terms');
   const undo = document.querySelector('#reset-script');
   const speech = document.querySelector('#spoken-view');
@@ -12,6 +13,7 @@ if (words) {
   const status = document.querySelector('#edit-status');
   const notice = document.querySelector('#restore-note');
   const draftKey = 'studio-copy-'+form.dataset.draft;
+  const earlier = [...document.querySelectorAll('.script-history button')];
   const dirty = ()=>words.value!==words.defaultValue;
   const defaultCopy = words.defaultValue;
   let normalize = value=>value;
@@ -32,6 +34,8 @@ if (words) {
   } catch { /* The editor still works without session storage. */ }
   function updateTiming() {
     const changed = dirty();
+    practice.disabled = words.readOnly || !words.value.trim();
+    for (const load of earlier) load.disabled=words.readOnly || changed;
     const controls = document.querySelector('#record-actions');
     if (controls) controls.disabled = changed;
     const link = document.querySelector('.record-link');
@@ -39,7 +43,7 @@ if (words) {
     form.querySelector('button:not([type])').disabled = !changed;
     undo.hidden = !changed;
     document.querySelector('#save-reminder').hidden = !changed;
-    for (const button of document.querySelectorAll('#client-review form[action$="/share"] button, form[action$="/versions"] button, #snap form[action$="/snap"] button'))
+    for (const button of document.querySelectorAll('#script-options form[action$="/script"] button, .spot-versions form[action$="/details"] button, #client-review form[action$="/share"] button, form[action$="/versions"] button, #snap form[action$="/snap"] button'))
       button.disabled = changed;
     const text = words.value.trim();
     const spoken = normalize(text);
@@ -69,6 +73,14 @@ if (words) {
   document.querySelector('#restore-copy').onclick = ()=>replace(saved);
   document.querySelector('#discard-copy').onclick = edited;
   undo.onclick = ()=>replace(defaultCopy);
+  for (const load of earlier) {
+    load.hidden=false;
+    load.onclick=()=>{
+      if (dirty() || words.readOnly) return;
+      replace(load.previousElementSibling.textContent);
+      status.textContent=dirty()?'Earlier draft loaded. Save to keep it or choose Undo edits.':'This is already the saved script.';
+    };
+  }
   if (terms) terms.querySelector('button').onclick = ()=>{
     const text = (words.value.trim()+'\n'+terms.querySelector('p').textContent).trim();
     if (text.length>words.maxLength) { status.textContent='Shorten the script before adding the disclaimer.'; return; }
@@ -80,7 +92,9 @@ if (words) {
     catch { words.select(); status.textContent='Select Copy to copy this script.'; }
   };
   const protect = ()=>{
+    practice.disabled = words.readOnly || !words.value.trim();
     undo.disabled = words.readOnly;
+    for (const load of earlier) load.disabled=words.readOnly || dirty();
     document.querySelector('#restore-copy').disabled = words.readOnly;
     if (terms) terms.querySelector('button').disabled = words.readOnly;
   };
@@ -94,8 +108,13 @@ if (words) {
     }
   });
   updateTiming();
-  import('/src/services/speech.js').then(({normalizeForSpeech})=>{
-    normalize = text=>normalizeForSpeech(text).spoken;
+  import('/quickstart-tools.js').then(({timing,setupRehearsal})=>{
+    const read=text=>timing(text,target,Number(clock.dataset.rate)*60);
+    normalize = text=>read(text).spoken;
+    if (document.querySelector('#rehearsal')?.showModal) {
+      setupRehearsal(()=>read(words.value.trim()));
+      practice.hidden=false;
+    }
     updateTiming();
   }).catch(()=>{ /* Retain the plain word counter if the speech helper is unavailable. */ });
 }

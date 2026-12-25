@@ -4,6 +4,7 @@ import { transaction } from './db.js';
 import { esc, page } from './views.js';
 import { states } from './library.js';
 import { versionFields } from './revisions.js';
+import { registerClientImport } from './client-import.js';
 
 const scripts = readFileSync(new URL('./client-tools.js',import.meta.url),'utf8');
 const tones = { conversational:'Conversational', playful:'Playful', direct:'Direct' };
@@ -87,11 +88,12 @@ function clientRow(client,expired) {
     </li>`;
 }
 
-function directory(station,clients,search) {
+function directory(station,clients,search,added) {
   const filterCount = key=>clients.filter(c=>c[key]>0).length;
   const actions = station.expired ? '' : `<a class="button cl-cta cl-mobile" href="#add-client">${icon('plus')} Add a client</a>`;
   return page('Clients',`<div class="client-studio">
     <div class="cl-heading"><h1>Clients</h1>${actions}</div>
+    ${added?`<p class="cl-added" role="status">${icon('tick')} Added ${added} client${added===1?'':'s'}. Pick a client to start a spot.</p>`:''}
     <div class="cl-columns${station.expired?' cl-single':''}">
       <section class="cl-directory" data-directory>
         ${clients.length || search ? `<div class="cl-head">${searchForm(search)}
@@ -108,6 +110,7 @@ function directory(station,clients,search) {
       ${station.expired ? '' : `<section id="add-client" class="cl-brand">
         <header><span>${icon('people')}</span><div><h2>Add a client</h2><small>Only the name is required.</small></div></header>
         <form method="post" action="/clients">${profileFields()}<button class="cl-cta">${icon('plus')} Save client</button></form>
+        <a class="cl-back cl-import-link" href="/clients/import">${icon('copy')} Import from a spreadsheet ${icon('arrow')}</a>
       </section>`}
     </div>${tools}</div>`,station,{library:true});
 }
@@ -214,6 +217,7 @@ export function registerClientRoutes(app, db) {
     saveBrand.run(station,client.id,...defaults(body,client));
   }
   const getClient = db.prepare(clientQuery);
+  registerClientImport(app,db,save);
   app.get('/client-tools.js', (req,res)=>res.type('js').send(scripts));
   app.get('/clients', (req,res) => {
     const search = field(req.query,'q',120);
@@ -226,7 +230,8 @@ export function registerClientRoutes(app, db) {
       LEFT JOIN takes t ON t.spot=s.id AND t.version=s.version
       WHERE c.station=? GROUP BY c.id ORDER BY c.name COLLATE NOCASE`).all(Date.now(),req.station.id);
     const matches = clients.filter(c=>(c.name+' '+(c.contact||'')).toLowerCase().includes(search.toLowerCase()));
-    res.send(directory(req.station,matches,search));
+    const added=typeof req.query.added==='string' && /^(?:[1-9]\d?|100)$/.test(req.query.added) ? Number(req.query.added) : 0;
+    res.send(directory(req.station,matches,search,added));
   });
 
   app.post('/clients', (req,res) => {

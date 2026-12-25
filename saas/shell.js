@@ -52,3 +52,36 @@ document.addEventListener('play',event=>{
     if (event.target!==audio) audio.pause();
   }
 },true);
+
+const inbox = document.querySelector('#updates-bell');
+if (inbox) {
+  const badge = inbox.querySelector('span');
+  if (location.pathname==='/updates') inbox.setAttribute('aria-current','page');
+  let lastCheck=Date.now();
+  let checking=false;
+  async function syncCount() {
+    // Leave forms, unsaved recordings and focus exactly where they are.
+    if (checking || document.hidden || Date.now()-lastCheck<10000) return;
+    checking=true;
+    lastCheck=Date.now();
+    try {
+      const response=await fetch('/updates/count',{redirect:'manual'});
+      if (!response.ok) return;
+      const {unread}=await response.json();
+      if (!Number.isSafeInteger(unread) || unread<0) return;
+      badge.textContent=unread>99?'99+':String(unread);
+      badge.hidden=!unread;
+      inbox.setAttribute('aria-label','Updates, '+unread+' unread');
+    } catch { /* The next navigation also refreshes the server-rendered count. */ }
+    finally { checking=false; }
+  }
+  window.addEventListener('pageshow',syncCount);
+  document.addEventListener('visibilitychange',syncCount);
+  setInterval(syncCount,45000);
+}
+
+const printCopy=document.querySelector('#print-copy');
+if (printCopy && window.print) {
+  printCopy.hidden=false;
+  printCopy.onclick=()=>window.print();
+}

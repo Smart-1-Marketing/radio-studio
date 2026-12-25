@@ -1,4 +1,4 @@
-import { normalizeForSpeech, countWords, WORDS_PER_SECOND } from '../src/services/speech.js';
+import { normalizeForSpeech, countWords } from '../src/services/speech.js';
 
 // Shared by the live preview and the plain HTML form submission.
 export const tones = {
@@ -16,42 +16,98 @@ export const example = {
 };
 
 
-const sentence = text => /[.!?…]$/.test(text) ? text : text+'.';
-export function sample(tone,name,offer,cta,target=30,hook=0,disclaimer='') {
-  if (!name || !offer || tone==='custom') return '';
+const sentence = text => /[.!?…]["”’]?$/.test(text) ? text : text+'.';
+
+// These are editorial prompts, not claims about a client. Keep each brief field
+// whole, even when the copy alone takes more time than the requested slot.
+function framing(tone,offer,hook) {
+  const event = /\b(?:festival|event|concert|grand opening|workshop|meet the|meet local|fair|live show|class|join us|open house|tour)\b/i.test(offer);
+  const sale = /\b(?:save|deal|buy|get .+ free|sale|discount|half price|percent off)\b|%\s*off/i.test(offer);
+  const booking = /\b(?:appointments?|booking|book now|consultation|schedule|estimate|inspection)\b/i.test(offer);
+  const topic = event ? 'event' : sale ? 'sale' : booking ? 'booking' : 'news';
+  const opening = {
+    conversational:{event:'Have plans yet?',sale:'Shopping around?',booking:'Been meaning to get that on the calendar?',news:'Mind if I pass along a quick tip?'},
+    playful:{event:'Your calendar just perked up.',sale:'Your wallet wants a word.',booking:'Your to-do list left a voicemail.',news:'Psst. Yes, you. The one with the radio.'},
+    direct:{event:'Mark your calendar.',sale:'Check the offer before you buy.',booking:'Take it off your to-do list.',news:'Here’s what you need to know.'}
+  }[tone][topic];
+  const alternatives = {
+    conversational:['You know who might want to hear this?','Got a minute? This one’s for you.'],
+    playful:['Plot twist. The next thing on your radio is actually useful.','If your radio had eyebrows, they’d be up right now.'],
+    direct:['Make a note of this.','Here’s a name to remember.']
+  }[tone];
+  const first = [opening,...alternatives][hook];
+  const [story,bridge] = {
+    event:[
+      'Think about the last time a friend asked what you wanted to do together. You sent a few ideas back and forth, and somehow the conversation ended without a plan.',
+      'Picture who you’d like to go with. Now you’ve got a reason to send that invitation.'
+    ],
+    sale:[
+      'You know that moment when you’ve almost made up your mind, but you want to check one more place first? It helps to know exactly what’s on the table.',
+      'Think about what you need and how it fits your budget. If the timing is right, here’s your next step.'
+    ],
+    booking:[
+      'It starts as a note on the fridge. Then a reminder on your phone. Before long, you’ve spent more time reminding yourself about it than it would take to get started.',
+      'Take a look at your week. Pick a time that works for you and find out what’s available.'
+    ],
+    news:[
+      'Maybe this is just what you’ve been looking for. Or maybe, as soon as you hear it, you’ll think of somebody else who could use it.',
+      'If someone came to mind, pass the word along. And if this sounds like your kind of thing, here’s how to get started.'
+    ]
+  }[topic];
+  const turn = {
+    conversational:{
+      event:'Who’s the first person you thought of? Send them the details while it’s on your mind.',
+      sale:'You know that feeling when you find what you need and it fits your budget? See if this is it.',
+      booking:'What’s a good time for you? Have a couple of days in mind when you get in touch.',
+      news:'Maybe this is just what you’ve been looking for. Or maybe you know exactly who to share it with.'
+    },
+    playful:{
+      event:'You can practically hear your calendar clearing its throat. Give it something to look forward to.',
+      sale:'Hear that? That was your wallet saying thank you. It’s usually so quiet in there.',
+      booking:'That’s one less thing for the list to nag you about. Your fridge is running out of room for sticky notes anyway.',
+      news:'Know somebody who’d want to hear this? Go ahead and take credit for the tip. Your radio won’t mind.'
+    },
+    direct:{
+      event:'Check your schedule. Decide who’s coming with you and make a plan before you forget.',
+      sale:'Check the details. Compare the offer with what you need. Ready to make your move?',
+      booking:'Pick a day. Have a second choice ready. Take the first step toward getting it on your schedule.',
+      news:'Remember the name. Share it with someone who could use it. Ready to take the next step?'
+    }
+  }[tone][topic];
+  return {first,story,bridge,turn};
+}
+
+function versions(tone,name,offer,cta,target=30,hook=0,disclaimer='') {
+  if (!name || !offer || tone==='custom') return [];
   const brand = sentence(name);
   const call = sentence(cta || 'Get the details from '+name+' today');
+  const body = sentence(offer);
+  const close = disclaimer && ![body,call].join(' ').includes(disclaimer) ? [disclaimer] : [];
+  const complete = parts=>[...parts,...close].join(' ');
+  const core = complete([brand,body,call]);
   const coffee = name===example.advertiser && offer===example.offer && cta===example.cta;
-  const hooks = coffee ? {
+  if (!coffee) {
+    const {first,story,bridge,turn}=framing(tone,offer,hook);
+    const intro={conversational:'Here’s the word from ',playful:'A message from ',direct:'This is '}[tone]+brand;
+    const short=complete([first,intro,body,call]);
+    const medium=complete([first,intro,body,turn,call]);
+    const long=complete(tone==='direct'
+      ? [first,intro,body,story,turn,call]
+      : [first,story,intro,body,tone==='playful'?turn:bridge,call]);
+    return [target===60 && long,target>=30 && medium,short,core].filter(Boolean);
+  }
+  const opener = {
     conversational:['Think of the friend you keep meaning to catch up with.','When was the last time you sat down for coffee together?','That friend you’ve been texting all week? Call them.'],
     playful:['Your coffee just asked for a plus one.','This is your coffee speaking. I’d like some company.','Two coffees. Two friends. One heroic little wallet.'],
     direct:['Make a coffee date this Saturday.','Grab a friend. Split the bill.','Text a friend right now.']
-  } : {
-    conversational:['Here’s something worth passing along.','You know that feeling when a friend gives you a great tip?','Got a minute? I’ve got something for you.'],
-    playful:['We interrupt your regularly scheduled humming for this.','Plot twist. You’re about to turn the radio up.','If your radio had eyebrows, they’d be up right now.'],
-    direct:['Listen up.','Here’s what to do next.','Don’t let this one pass you by.']
-  };
-  const opener = hooks[tone][hook];
-  const body = sentence(offer);
-  const intro = `Here’s the word from ${brand}`;
-  const tag=coffee && tone!=='conversational' ? (tone==='playful'?'Make that a double.':'Put it on the calendar now.'):'';
-  const short = [opener,brand,body,call,tag].filter(Boolean);
+  }[tone][hook];
+  const short = complete([opener,(tone==='direct'?'Make plans to meet at ':'Meet at ')+brand,body,call]);
   const normal = {
-    conversational:coffee
-      ? [opener,'You know, the one who always says, “We should do this more often.”','This weekend, make a date at Juniper Coffee.',body,'Pull up a chair, put the phones away, and see where the conversation takes you.',call,'Juniper Coffee. Make time for each other.']
-      : [opener,intro,body,'Sound like your kind of thing?',call],
-    playful:coffee
-      ? [opener,'So give that lonely cup a little company at Juniper Coffee.',body,'That’s one cup for you, and one for the friend who swears they’re cutting back. On spending, obviously.','And if you both order the same thing, good luck remembering whose cup is whose.',call]
-      : [opener,intro,body,'That’s your cue.',call,'And now, back to the humming.'],
-    direct:coffee
-      ? [opener,'Start at Juniper Coffee.',body,'Who’s coming with you? Pick a name, pick a time and put it on the calendar.','Meet up before your errands, after a morning walk, or just because you’re both free for once.',call,'Two coffees. One price. This Saturday at Juniper Coffee.']
-      : [opener,brand,body,call,'That’s '+brand]
+    conversational:[opener,'You know how it goes. “We should do this more often.”','This weekend, make a date at Juniper Coffee.',body,'Pull up a chair, put the phones away, and see where the conversation takes you.',call,'Juniper Coffee. Make time for each other.'],
+    playful:[opener,'So give that lonely cup a little company at Juniper Coffee.',body,'That’s one cup for you, and one for the friend who swears they’re cutting back. On spending, obviously.','And if you both order the same thing, good luck remembering whose cup is whose.',call],
+    direct:[opener,'Start at Juniper Coffee.',body,'Who’s coming with you? Pick a name, pick a time and put it on the calendar.','Meet up before your errands, after a morning walk, or just because you’re both free for once.',call,'Two coffees. One price. This Saturday at Juniper Coffee.']
   }[tone];
-  const close = disclaimer && ![body,call].join(' ').includes(disclaimer) ? [disclaimer] : [];
-  const complete = parts=>[...parts,...close].join(' ');
-  // Offer and client copy remain intact even if they run over time.
-  if (target===15) return complete(short);
-  if (target===60 && coffee) {
+  if (target===60) {
     const story = {
       conversational:[
         'The plans start with a text. “How about next week?” Then the calendar fills up. A week turns into a month, and pretty soon, you’re trading photos of the kids instead of stories over coffee.',
@@ -66,10 +122,28 @@ export function sample(tone,name,offer,cta,target=30,hook=0,disclaimer='') {
         'This is your chance to get together. No big occasion required. No need to wait for a birthday or a holiday. Just a little time on a Saturday morning, a hot cup of coffee, and the person you’ve been meaning to see. Just talking.'
       ]
     };
-    return complete([opener,...story[tone],...normal.slice(1)]);
+    return [complete([opener,...story[tone],...normal.slice(1)]),complete(normal),short,core];
   }
-  // Do not invent details or pad a sparse brief just to fill a longer slot.
-  return complete(countWords(complete(normal))>target*WORDS_PER_SECOND ? short : normal);
+  return [target===30 && complete(normal),short,core].filter(Boolean);
+}
+
+export function sample(...args) {
+  return versions(...args)[0] || '';
+}
+
+// Only propose a shorter studio template when the current read is unchanged.
+// Custom writing is never reconstructed from a brief, even after changing slots.
+export function shorter(text,pace,tone,name,offer,cta,target,hook,disclaimer) {
+  const [full,...cuts]=versions(tone,name,offer,cta,target,hook,disclaimer);
+  const current=timing(text,target,pace);
+  if (text!==full || !current.over) return text;
+  let best=text, count=current.words;
+  for (const copy of cuts) {
+    const check=timing(copy,target,pace);
+    if (!check.over) return copy;
+    if (check.words<count) { best=copy; count=check.words; }
+  }
+  return best;
 }
 
 export function timing(text,target,pace) {
@@ -217,7 +291,7 @@ function setupShare(form,snapshot) {
 }
 
 // A visual pacing guide, with no microphone, speech service or audio upload.
-function setupRehearsal(read) {
+export function setupRehearsal(read) {
   const dialog = byId('rehearsal');
   const text = byId('rehearse-text');
   const clock = byId('rehearse-clock');
@@ -261,6 +335,7 @@ function setupRehearsal(read) {
       text.append(word,' ');
     }
     index=-1;
+    for (const player of document.querySelectorAll('audio')) player.pause();
     dialog.showModal();
     play();
   };
@@ -328,13 +403,12 @@ function start(form) {
   });
   let previous,restored=false,priorClient=client?.value;
   const isProfile=value=>value && value!=='new' && value!=='spec';
-  function fields() {
+  function fields(selected=style()) {
     const saved=isProfile(client?.value);
     const name=saved?client.selectedOptions[0].textContent:advertiser.value.trim();
-    const selected=style();
     const opening=openings.get(selected) || 0;
-    const text=sample(selected,name,offer.value.trim(),cta.value.trim(),target(),opening,profile().disclaimer);
-    return {name,saved,text,opening,custom:selected==='custom'};
+    const args=[selected,name,offer.value.trim(),cta.value.trim(),target(),opening,profile().disclaimer];
+    return {name,saved,args,text:sample(...args),opening,custom:selected==='custom'};
   }
   function snapshot(includeBlank=false) {
     if (!includeBlank && ![advertiser,offer,cta,script,title].some(field=>field.value.trim())) return;
@@ -381,7 +455,12 @@ function start(form) {
     reset.textContent=changed?'Use updated sample':'Reset script';
     byId('start-hook').hidden=custom || !text || Boolean(edit);
     undo.hidden=!previous;
-    updateMeter(read(),target());
+    const report=read();
+    const shorten=byId('start-shorten');
+    shorten.hidden=!report.over;
+    shorten.textContent=edit || custom?'Review timing':'Preview shorter read';
+    byId('start-compare').hidden=!name || !offer.value.trim();
+    updateMeter(report,target());
     updateShare();
   }
   function remember() {
@@ -415,6 +494,81 @@ function start(form) {
       for (const [tone,opening] of variants) openings.set(tone,opening);
     };
   }
+  const compare=byId('compare-dialog');
+  byId('start-compare').onclick=()=>{
+    byId('compare-hint').textContent=target()+'-second spot · Estimates at '+pace.value+' words per minute';
+    for (const panel of compare.querySelectorAll('[data-style]')) {
+      const key=panel.dataset.style;
+      const draft=fields(key);
+      const edit=edits.get(key);
+      const text=edit?.text ?? draft.text;
+      const read=timing(text,target(),Number(pace.value));
+      const current=style()===key;
+      panel.classList.toggle('selected',current);
+      panel.querySelector('p').textContent=text || 'Empty script';
+      panel.querySelector('p').scrollTop=0;
+      panel.querySelector('output').textContent=read.seconds.toFixed(1)+'s · '+read.fit;
+      panel.querySelector('output').classList.toggle('too-long',read.over);
+      const badge=panel.querySelector('small');
+      badge.hidden=!edit;
+      badge.textContent=edit?.copy===draft.text?'Your edits':'Edited · Check against the new brief';
+      const select=panel.querySelector('button');
+      select.textContent=current?'Current style':'Use '+tones[key];
+      select.disabled=current || !text;
+      select.onclick=()=>{
+        compare.close();
+        choose('tone',key);
+        refresh(); cache(); script.focus();
+      };
+    }
+    compare.showModal();
+    compare.scrollTop=0;
+  };
+  byId('compare-close').onclick=()=>compare.close();
+
+  const cut=byId('cut-dialog');
+  const apply=byId('cut-apply');
+  const extend=byId('cut-extend');
+  byId('cut-close').onclick=()=>cut.close();
+  byId('start-shorten').onclick=()=>{
+    const current=read();
+    const next=shorter(script.value,Number(pace.value),...fields().args);
+    const changed=next!==script.value;
+    const after=timing(next,target(),Number(pace.value));
+    const longer=lengths.find(seconds=>seconds>target() && seconds>=current.seconds);
+    byId('cut-title').textContent=changed?'Preview shorter read':'Review timing';
+    byId('cut-close').textContent=changed || longer?'Cancel':'Close';
+    byId('cut-text').textContent=next;
+    byId('cut-text').scrollTop=0;
+    byId('cut-note').textContent=changed?
+      'We shortened the sample around your offer. Your details and any saved disclaimer stay intact.':
+      'This copy needs a personal edit. Check for repeated phrases and keep the offer, contact details and terms intact.';
+    byId('cut-time').classList.toggle('too-long',after.over);
+    byId('cut-time').textContent=(changed?current.seconds.toFixed(1)+'s → ':'')+after.seconds.toFixed(1)+'s estimated · '+target()+'s target';
+    const fit=byId('cut-fit');
+    fit.textContent=after.over?(changed?'Still over. ':'')+after.fit+'.':after.fit+'.';
+    fit.classList.toggle('too-long',after.over);
+    apply.hidden=!changed;
+    extend.hidden=!longer;
+    if (longer) extend.textContent='Keep original in a '+longer+'s spot';
+    function commit(copy,slot,message) {
+      const existingEdit=edits.get(style());
+      const priorCopy=fields().text;
+      cut.close();
+      stash();
+      choose('target',slot);
+      script.value=copy;
+      // Extending an edited read keeps its original brief comparison.
+      if (!existingEdit || existingEdit.copy===priorCopy || changed) remember();
+      refresh(); cache();
+      byId('demo-result').textContent=message;
+      undo.focus();
+    }
+    apply.onclick=()=>commit(next,target(),'Shorter read applied. Undo restores your original.');
+    extend.onclick=()=>commit(script.value,longer,'Length changed. Your script stayed the same.');
+    cut.showModal();
+    cut.scrollTop=0;
+  };
   function fillExample(clear) {
     if (client) priorClient=client.value=clear?selected:'spec';
     for (const field of [advertiser,offer,cta]) field.value=clear?'':example[field.name];
@@ -504,4 +658,4 @@ function start(form) {
   refresh();
   if (restored) byId('demo-result').textContent='Draft restored from this tab.';
 }
-if (typeof document!=='undefined') start(byId('quickstart'));
+if (typeof document!=='undefined' && byId('quickstart')) start(byId('quickstart'));

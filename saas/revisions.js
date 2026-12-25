@@ -50,6 +50,26 @@ function compareRecordings(versions,current) {
   </details>`;
 }
 
+// Keep the last ten saved edits per spot. Covers both editor and legacy
+// saves. Changes to a recorded script already produce a separate version.
+export function scriptHistory(db,spot) {
+  const history = db.prepare(`SELECT h.script,h.saved FROM script_history h
+    JOIN spots s ON s.id=h.spot WHERE s.station=? AND s.id=? ORDER BY h.id DESC LIMIT 10`)
+    .all(spot.station,spot.id);
+  if (!history.length) return '';
+  return `<details class="script-history">
+    <summary>Earlier scripts (${history.length})</summary>
+    <small>Last ten saved edits for this version. Preview one here, then save to keep the change.</small>
+    ${history.map((entry,i)=>`<details>
+      <summary>${i?'Earlier draft '+(i+1):'Previous draft'} · ${entry.script.trim().split(/\s+/).length} words
+        <time data-local datetime="${new Date(entry.saved).toISOString()}">${new Date(entry.saved).toUTCString()}</time>
+      </summary>
+      <p class="copy">${esc(entry.script)}</p>
+      <button type="button" class="quiet" hidden>Load into editor</button>
+    </details>`).join('')}
+  </details>`;
+}
+
 export function revisionPanel(db, spot, expired = false) {
   const related = family(db, spot);
   const current = related.find(v=>v.id===spot.id);
@@ -130,6 +150,18 @@ function readTarget(req) {
 }
 
 export function stationRevisions(app, db) {
+  db.exec(`CREATE TABLE IF NOT EXISTS script_history(
+      id INTEGER PRIMARY KEY, spot INTEGER NOT NULL REFERENCES spots(id) ON DELETE CASCADE,
+      script TEXT NOT NULL, saved INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS script_history_spot ON script_history(spot,id);
+    CREATE TRIGGER IF NOT EXISTS remember_saved_script BEFORE UPDATE OF script ON spots
+      WHEN OLD.script!=NEW.script AND length(trim(OLD.script))>0 BEGIN
+      INSERT INTO script_history(spot,script,saved) VALUES(OLD.id,OLD.script,unixepoch('subsec')*1000);
+      DELETE FROM script_history WHERE spot=OLD.id AND id IN (
+        SELECT id FROM script_history WHERE spot=OLD.id ORDER BY id DESC LIMIT -1 OFFSET 10
+      );
+    END;`);
   app.post('/spots/:id/versions', (req,res) => {
     res.redirect(303,'/spots/'+saveEdit(db,req,'fork',{target:readTarget(req)}));
   });
