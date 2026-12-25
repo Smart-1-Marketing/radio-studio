@@ -23,13 +23,14 @@ import { initSuite } from './suite-store.js';
 import { registerBilling } from './billing.js';
 import { initBilling, isPaid, subscriptionFor } from './billing-store.js';
 import { toneById } from '../src/catalog.js';
+import { estimateSeconds, normalizeForSpeech } from '../src/services/speech.js';
 
 const derive = promisify(scrypt);
 const editorTools = readFileSync(new URL('./editor-tools.js', import.meta.url), 'utf8');
 const day = 86400000;
 const cookie = 'radio_station_session';
 const cookieOpts = { httpOnly: true, sameSite: 'lax', path: '/' };
-const css = ['studio.css','billing.css','suite.css','quickstart.css','record.css','trial.css'].map(file=>readFileSync(new URL(file,import.meta.url),'utf8')).join('\n');
+const css = ['studio.css','billing.css','suite.css','quickstart.css','record.css','trial.css','production.css','client-studio.css'].map(file=>readFileSync(new URL(file,import.meta.url),'utf8')).join('\n');
 function reject(status, message) { throw Object.assign(new Error(message), { status }); }
 function value(body, key, limit, optional = false) {
   const v = typeof body?.[key] === 'string' ? body[key].trim() : '';
@@ -69,12 +70,20 @@ export function createApp({ db, origin, writeScripts, renderVoice, sendReset, se
     const edisonHost = /^\/(login|security)\/?$/i.test(req.path) && edisonStatus(db,null,origin) ? ' '+edisonIssuer : '';
     res.set({'Cache-Control':'no-store','Referrer-Policy':'strict-origin',
       'X-Content-Type-Options':'nosniff',
-      'Content-Security-Policy':"default-src 'none'; style-src 'self'; media-src 'self'"+preview+"; script-src 'self'; connect-src 'self'; form-action 'self'"+stripeHosts+edisonHost+"; base-uri 'none'; frame-ancestors 'none'"});
+      'Content-Security-Policy':"default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; media-src 'self'"+preview+"; script-src 'self'; connect-src 'self'; form-action 'self'"+stripeHosts+edisonHost+"; base-uri 'none'; frame-ancestors 'none'"});
     if (req.method === 'POST' && req.headers.origin !== origin) return res.sendStatus(403);
     next();
   });
   app.use(express.urlencoded({ extended:false, limit:'64kb', parameterLimit:16 }));
   app.get('/studio.css', (req, res) => res.type('css').send(css));
+  for (const file of ['shell.js','audio-tools.js','review-tools.js','library-tools.js']) {
+    const source = readFileSync(new URL(file,import.meta.url),'utf8');
+    app.get('/'+file,(req,res)=>res.type('js').send(source));
+  }
+  for (const file of ['manrope.woff2','studio.webp','signal.svg']) {
+    const data = readFileSync(new URL('./assets/'+file,import.meta.url));
+    app.get('/assets/'+file,(req,res)=>res.set('Cache-Control','public, max-age=86400').type(file.split('.').pop()).send(data));
+  }
   app.get('/healthz', (req, res) => res.json({ ok: db.prepare('SELECT 1 AS ok').get().ok === 1 }));
   publicReviews(app, db);
   registerMicrophone(app);
@@ -223,11 +232,20 @@ export function createApp({ db, origin, writeScripts, renderVoice, sendReset, se
     const options = db.prepare('SELECT options FROM writing_jobs WHERE spot=?').get(req.spot.id)?.options;
     const clients = db.prepare('SELECT id,name FROM clients WHERE station=? ORDER BY name COLLATE NOCASE').all(req.station.id);
     const recorded = Boolean(db.prepare('SELECT 1 FROM takes WHERE spot=?').get(req.spot.id));
+    const brand = db.prepare('SELECT pronunciation,disclaimer,cta FROM client_brands WHERE station=? AND client=?').get(req.station.id,req.spot.client);
+    if (!recorded) req.spot.parentAudio = db.prepare(`SELECT s.id,t.id AS take
+      FROM spot_versions v JOIN spots s ON s.id=v.source JOIN takes t ON t.spot=s.id
+      WHERE v.spot=? AND s.station=? AND s.script=? AND t.mime='audio/wav'
+      AND NOT EXISTS(SELECT 1 FROM snap_receipts WHERE take=t.id)`).get(req.spot.id,req.station.id,req.spot.script);
+    const version = db.prepare('SELECT edition,source FROM spot_versions WHERE spot=?').get(req.spot.id);
+    const edition = version?.edition || 1;
     res.send(editor(req.station, req.spot, {
+      parentKey:version && req.query.saved==='script' ? digest(req.sessionHash+'-draft-'+version.source) : '',
+      brand, edition, draftKey:digest(req.sessionHash+'-draft-'+req.spot.id),
       notice: req.station.expired ? '' : quotaNotice(db,req.station.id,{writing:writeScripts && !options,render:Boolean(renderVoice && req.spot.script)}),
       clients, options: JSON.parse(options || '[]'), canWrite: Boolean(writeScripts),
-      audio: audioPanel(db,req.spot,origin,Boolean(renderVoice),req.station.expired)
-        + snapPanel(db,req.spot,recorded,req.station.expired),
+      ...audioPanel(db,req.spot,origin,Boolean(renderVoice),req.station.expired),
+      snap:snapPanel(db,req.spot,recorded,req.station.expired),
       revisions: revisionPanel(db,req.spot,req.station.expired),
       fields: versionFields(req.spot), recorded, saved: req.query.saved === 'script'
     }));
@@ -258,32 +276,50 @@ export function createApp({ db, origin, writeScripts, renderVoice, sendReset, se
   app.post('/spots/:id/options',asyncRoute(async (req,res) => {
     if (!writeScripts) reject(503,'Script generation is unavailable.');
     const spot = req.spot;
-    const client = db.prepare('SELECT name FROM clients WHERE station=? AND id=?').get(req.station.id,spot.client);
+    const client = db.prepare(`SELECT c.name,b.cta,b.tone,b.disclaimer FROM clients c
+      LEFT JOIN client_brands b ON b.station=c.station AND b.client=c.id
+      WHERE c.station=? AND c.id=?`).get(req.station.id,spot.client);
     const advertiser = client?.name || value(req.body,'advertiser',120);
+    const disclaimer = client?.disclaimer || '';
     const started = Date.now();
     const generate = transaction(db, () => {
       const job = db.prepare('SELECT * FROM writing_jobs WHERE spot=?').get(spot.id);
       if (job?.options) return false;
       if (job && started-job.started < 300000) reject(409,'Scripts are being written. Reopen this spot shortly.');
+      if (disclaimer && estimateSeconds(normalizeForSpeech(disclaimer).spoken)>=spot.target)
+        reject(400,'The saved disclaimer alone fills this spot at a natural pace. Choose a longer spot or review the client’s disclaimer. No AI allowance was used.');
       reserveUsage(db,req.station.id,'writing',started);
       db.prepare('INSERT OR REPLACE INTO writing_jobs(spot,started) VALUES (?,?)').run(spot.id,started);
       return true;
     });
     if (generate) {
+      const primary = client?.tone==='direct' ? 'bold' : client?.tone;
+      const tones = [...new Set([primary,'conversational','playful','bold'].filter(Boolean))];
+      const length = {15:'fifteen',30:'thirty',60:'sixty'}[spot.target];
+      let options;
       try {
-        const options = await Promise.all(['conversational','playful','bold'].map(async toneId => {
-          const result = await writeScripts({analysis:{summary:spot.brief},customer:{company:advertiser},toneId});
-          const script = result?.thirty?.script;
-          if (typeof script !== 'string' || !script.trim() || script.length>8000) throw new Error('Incomplete draft');
+        options = await Promise.all(tones.map(async toneId => {
+          const result = await writeScripts({
+            target:spot.target, toneId, brand:{tone:primary},
+            analysis:{summary:spot.brief,callToAction:client?.cta || ''},
+            customer:{company:advertiser,disclaimer}
+          });
+          const draft = result?.[length]?.script;
+          if (typeof draft !== 'string' || !draft.trim() || draft.includes('\0')) throw new Error('Incomplete draft');
+          // Required copy is always included verbatim, even if the model skipped it.
+          const script = disclaimer && !draft.includes(disclaimer) ? draft.trim()+'\n'+disclaimer : draft.trim();
+          if (script.length>8000) throw new Error('Draft too long');
           return { label:toneById(toneId).label,script };
         }));
-        db.prepare('UPDATE writing_jobs SET options=? WHERE spot=? AND started=?').run(JSON.stringify(options),spot.id,started);
       } catch {
         db.prepare('DELETE FROM writing_jobs WHERE spot=? AND started=?').run(spot.id,started);
         reject(502,'The writer could not finish. Your saved script is safe. Try again or add your own.');
       }
+      const saved = db.prepare('UPDATE writing_jobs SET options=? WHERE spot=? AND started=?')
+        .run(JSON.stringify(options),spot.id,started);
+      if (!saved.changes) reject(409,'This spot changed during writing. Reopen it to check the latest brief.');
     }
-    res.redirect(303,'/spots/'+spot.id);
+    res.redirect(303,'/spots/'+spot.id+'#script-options');
   }));
   app.use((err,req,res,next) => {
     const status = err.status || 500;

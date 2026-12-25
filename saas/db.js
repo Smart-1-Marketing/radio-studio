@@ -66,6 +66,9 @@ export function openDatabase(root) {
         DELETE FROM render_jobs WHERE spot=NEW.id;
       END;
   `);
+  // Additive migration for workspaces created before timed scripts.
+  if (!db.prepare("PRAGMA table_info(spots)").all().some(column=>column.name==='target'))
+    db.exec('ALTER TABLE spots ADD COLUMN target INTEGER NOT NULL DEFAULT 30 CHECK(target IN (15,30,60))');
   return db;
 }
 

@@ -1,6 +1,8 @@
+import { baseName, initHandoff, registerExports, handoffPanel, reviewPage, previousFeedback } from './handoff.js';
+import { savedAudioTools } from './audio-view.js';
 import express from 'express';
 import { readFileSync } from 'node:fs';
-import { esc, page } from './views.js';
+import { esc } from './views.js';
 import { versionFields } from './revisions.js';
 import { reserveUsage, requireAudioSpace, isExpired } from './plans.js';
 import { transaction, token } from './db.js';
@@ -43,40 +45,77 @@ export function recorder(spot,path,current,canRender,take,snap=false,consent='')
   const action = esc(path+'/audio');
   const save = snap ? 'Send recording' : take ? 'Replace saved recording' : 'Save microphone take';
   const filename = snap ? 'my-recording.wav' : 'spot-'+spot.id+'-take.wav';
-  return `<fieldset id="record-actions" aria-label="Record audio"${snap?' data-snap':''}>
+  const target = [15,30,60].includes(spot.target) ? spot.target : 30;
+  return `<fieldset id="record-actions" data-target="${target}" aria-label="Record audio"${snap?' data-snap':''}>
     <div class="mic-deck">
+      <div class="mic-line">
+        <span id="mic-label">Ready to record</span>
+        <span id="mic-target">${snap?'90 sec max':target+' sec slot'}</span>
+      </div>
       <details id="prompter"${snap?' open':''}><summary>Read along</summary>
+        <div class="prompter-settings" hidden>
+          <label><input type="checkbox" id="scroll-script"> Auto-scroll</label>
+          <label>Speed <select id="scroll-pace" aria-label="Reading pace">
+            <option value="130">Relaxed</option><option value="155" selected>Natural</option><option value="180">Brisk</option>
+          </select></label>
+        </div>
         <p tabindex="0" class="copy">${esc(spot.script)}</p>
       </details>
+      <canvas id="live-levels" hidden width="780" height="56" aria-hidden="true"></canvas>
       <div class="mic-bar">
         <button type="button" id="record" class="button light" disabled>Record with microphone</button>
         <span class="mic-clock"><span id="record-time" role="timer" aria-label="Elapsed time">0:00</span> / 1:30</span>
       </div>
       <meter hidden aria-label="Microphone level" min="0" max="1" value="0"></meter>
-      <p id="record-status" role="status">Preview or redo your take before ${snap?'sending':'saving'}.</p>
+      <p id="record-status" role="status" tabindex="-1">Preview or redo your take before ${snap?'sending':'saving'}.</p>
       <noscript>Turn on JavaScript to record audio.</noscript>
     </div>
     <div id="record-preview" hidden>
-      <h3>Listen to your take</h3>
-      <audio controls preload="metadata" aria-label="Unsaved microphone take"></audio>
-      ${snap ? consent : ''}
+      <div id="audio-scope">
+        <div class="mic-line"><span id="audio-format"></span><span id="audio-peak"></span></div>
+        <canvas id="audio-wave" width="980" height="140" aria-hidden="true"></canvas>
+        <div class="mic-line"><span id="audio-window"></span><strong id="audio-length"></strong></div>
+      </div>
+      <p id="audio-advice"></p>
+      <audio controls preload="metadata" aria-label="Unsaved take"></audio>
+      ${snap ? consent : `<details id="audio-edit">
+        <summary>Trim &amp; adjust level</summary>
+        <fieldset>
+          <div class="audio-cuts">
+            <label>Start <output id="audio-in"></output>
+              <input type="range" aria-label="Start of recording" id="trim-start" min="0" value="0"></label>
+            <label>End <output id="audio-out"></output>
+              <input type="range" aria-label="End of recording" id="trim-end" min="0" value="0"></label>
+          </div>
+          <div class="take-actions">
+            <button type="button" id="cut-quiet">Trim quiet edges</button>
+            <button type="button" id="reset-trim">Reset edits</button>
+          </div>
+          <label class="audio-check"><input type="checkbox" id="match-peak"> Adjust peak toward −3 dBFS</label>
+          <small>Up to 12 dB of boost. Preview, download and save use these edits. Reset restores the original. Editing an imported file removes extra WAV metadata.</small>
+        </fieldset>
+      </details>`}
       <div class="take-actions">
-        <button type="button" id="save-take">${save}</button>
+        <button type="button" id="save-take" data-replace="${take?1:0}">${save}</button>
         <button type="button" id="discard-take">Discard take</button>
         <a id="download-take" download="${filename}">Download WAV</a>
       </div>
     </div>
     ${snap ? `<form id="upload" method="post" action="${action}" hidden>${current}</form>` :
-    `<details id="record-options"><summary>More options · Upload WAV${canRender?' or use AI voice':''}</summary>
+    `<details id="record-options"><summary>More options · ${!take && spot.parentAudio?'Edit previous WAV or upload':'Upload WAV'}${canRender?' or use AI voice':''}</summary>
+      ${!take && spot.parentAudio ? `<div class="parent-audio">
+        <button type="button" id="load-audio" disabled data-source="/spots/${spot.parentAudio.id}/audio?take=${encodeURIComponent(spot.parentAudio.take)}">Edit previous WAV</button>
+        <small>Start with the previous version’s recording. Its audio and approvals stay intact.</small>
+      </div>`:''}
       ${canRender ? `<form method="post" action="${path}/render">${current}
         <button>${take?'Replace with AI voice':'Create AI voiceover'}</button>
         <small>Uses one AI voice attempt.</small></form>` : ''}
       <form id="upload" method="post" action="${action}">${current}
         <label>Upload a PCM WAV (up to 12 MiB)<input type="file" accept=".wav,audio/wav" required></label>
-        <button disabled>${take?'Replace with uploaded take':'Save uploaded take'}</button>
+        <button disabled>Preview WAV</button>
       </form>
     </details>`}
-  </fieldset><script defer src="/record.js"></script>`;
+  </fieldset><script type="module" src="/record.js"></script>`;
 }
 
 function protectedTake(take) {
@@ -84,43 +123,29 @@ function protectedTake(take) {
 }
 
 export function audioPanel(db,spot,origin,canRender,expired=false) {
-  if (expired && !spot.script) return '';
-  if (!spot.script) return '<section id="recording"><h2>Audio</h2><p>Save your script to record a take.</p></section>';
+  if (expired && !spot.script) return {audio:'',clientPanel:''};
+  if (!spot.script) return {audio:'<section id="recording"><h2>Audio</h2><p>Save your script to record a take.</p></section>',clientPanel:''};
   const take = db.prepare('SELECT id,review,expires,decision,note FROM takes WHERE spot=?').get(spot.id);
   const current = controls(spot,take);
   const path = '/spots/'+spot.id;
-  const shared = take?.review && take.expires>Date.now();
-  const link = shared ? esc(origin+'/review/'+take.review) : '';
-  const player = take ? `<audio aria-label="Saved recording" controls preload="metadata" src="${path}/audio"></audio>
-    <a href="${path}/audio?download=1" download>Download recording</a>` : '';
-  if (expired) return take ? `<section id="recording"><h2>Recording</h2>
-    ${player}
-    ${shared ? `<p>Review link open until ${new Date(take.expires).toUTCString()}.</p>
-      <a href="${link}">Open client review</a>
-      <form method="post" action="${path}/revoke">${current}<input type="hidden" name="review" value="${take.review}"><button>Close review link</button></form>` : ''}
-    </section>` : '';
-  return `<section id="recording"><h2>${take?'Saved recording':'Record your spot'}</h2>
+  const panel = take ? handoffPanel(db,spot,take,origin,current,expired) : '';
+  const player = take ? `<audio aria-label="Saved recording" controls preload="metadata" src="${path}/audio?take=${encodeURIComponent(take.id)}"></audio>
+    <a href="${path}/audio?download=1&amp;take=${encodeURIComponent(take.id)}" download>Download recording</a>${savedAudioTools(spot,take)}` : '';
+  if (expired) return {feedback:take,audio:take ? `<section id="recording"><h2>Recording</h2>${player}</section>` : '',clientPanel:panel};
+  return {sourceNote:take?.decision?'':previousFeedback(db,spot),feedback:take,clientPanel:panel,audio:`<section id="recording"><h2>${take?'Saved recording':'Record your spot'}</h2>
     ${player}
     ${take ? `<form method="post" action="${path}/versions">${versionFields(spot)}
       <button>Record a new version</button>
       <small>Keep this take and record another with the same script.</small></form>` : ''}
     ${protectedTake(take) ? '' : take ? `<details><summary>Replace this recording</summary>
       <p>Saving another take here will replace the current recording.</p>
-      ${recorder(spot,path,current,canRender,take)}</details>` : recorder(spot,path,current,canRender,take)}</section>
-    ${take ? `<section id="client-review"><h2>Client review</h2>${shared ? `
-      <p>${take.decision==='approved'?'Approved for download':take.decision==='changes'?'Changes requested':'Awaiting client review'}</p>
-      ${take.note?`<p class="copy">${esc(take.note)}</p>`:''}
-      <label>Share this review link<input id="review-link" readonly value="${link}"></label>
-      <button type="button" id="copy-link">Copy review link</button><span id="copy-status" role="status"></span>
-      <a href="${link}">Open client review</a>
-      <form method="post" action="${path}/revoke">${current}<input type="hidden" name="review" value="${take.review}"><button>Close review link</button></form>`
-      : `<form method="post" action="${path}/share">${current}<button>Create review link</button></form>`}</section>` : ''}`;
+      ${recorder(spot,path,current,canRender,take)}</details>` : recorder(spot,path,current,canRender,take)}</section>`};
 }
 
 function sendAudio(req,res,row,download=false) {
   const bytes = Buffer.from(row.audio);
   const ext = row.mime==='audio/wav'?'wav':'mp3';
-  if (download) res.attachment('spot-'+row.spot+'-'+row.id.slice(0,8)+'.'+ext);
+  if (download) res.attachment(baseName(row)+'.'+ext);
   res.type(row.mime).set('Accept-Ranges','bytes');
   if (req.headers.range) {
     const ranges = req.range(bytes.length);
@@ -133,35 +158,37 @@ function sendAudio(req,res,row,download=false) {
 }
 
 export function publicReviews(app,db) {
+  initHandoff(db);
   function lookup(key,fields) {
     if (!/^[0-9a-f]{64}$/.test(key)) fail(404,'This review link is closed.');
-    const row = db.prepare('SELECT '+fields+' FROM takes JOIN spots ON takes.spot=spots.id AND takes.version=spots.version WHERE review=? AND expires>?').get(key,Date.now());
+    const row = db.prepare('SELECT '+fields+' FROM takes JOIN spots ON takes.spot=spots.id AND takes.version=spots.version LEFT JOIN spot_versions v ON v.spot=spots.id WHERE review=? AND expires>?').get(key,Date.now());
     if (!row) fail(404,'This review link is closed.');
     return row;
   }
   app.get('/review/:key',(req,res) => {
-    const row = lookup(req.params.key,'review,title,script,decision,note');
-    const path = '/review/'+encodeURIComponent(row.review);
-    res.set('X-Robots-Tag','noindex, nofollow').send(page(row.title,`<section><h2>Listen to your commercial</h2>
-      <audio controls preload="metadata" src="${path}/audio"></audio><details><summary>Read script</summary><p class="copy">${esc(row.script)}</p></details></section>
-      <section>${row.decision==='approved'?`<h2>Approved</h2><a href="${path}/download">Download approved audio</a>`
-      : row.decision==='changes'?`<h2>Changes requested</h2><p class="copy">${esc(row.note)}</p>`
-      : `<form method="post" action="${path}"><button name="decision" value="approved">Approve this recording</button></form>
-      <details><summary>Request changes</summary><form method="post" action="${path}"><label>What should change?<textarea name="note" required maxlength="2000"></textarea></label>
-      <button name="decision" value="changes">Send changes</button></form></details>`}</section>`));
+    const row = lookup(req.params.key,`review,title,script,decision,note,mime,expires,target,
+      COALESCE(v.edition,1) AS edition,(SELECT name FROM stations WHERE id=spots.station) AS studio`);
+    res.set('X-Robots-Tag','noindex, nofollow').send(reviewPage(row));
   });
   for (const action of ['audio','download']) app.get('/review/:key/'+action,(req,res) => {
-    const row = lookup(req.params.key,'takes.id,spot,audio,mime,decision');
+    const row = lookup(req.params.key,'takes.id,takes.spot,audio,mime,decision,title,target,COALESCE(v.edition,1) AS edition');
     if (action==='download' && row.decision!=='approved') fail(403,'Approve this recording to download it.');
     sendAudio(req,res,row,action==='download');
   });
   app.post('/review/:key',(req,res) => {
-    lookup(req.params.key,'spot');
-    const decision = req.body.decision;
-    const note = typeof req.body.note==='string' ? req.body.note.trim() : '';
+    const {id} = lookup(req.params.key,'takes.id');
+    const reviewer = req.body?.reviewer ?? '';
+    if (typeof reviewer!=='string' || reviewer.length>90 || /[\x00-\x1F\x7F]/.test(reviewer))
+      fail(400,'Use a single name up to 90 characters.');
+    const decision = req.body?.decision;
+    const note = typeof req.body?.note==='string' ? req.body.note.trim() : '';
     if (!['approved','changes'].includes(decision) || (decision==='changes' && (!note || note.length>2000))) fail(400,'Add a change request of up to 2000 characters.');
-    const saved = db.prepare('UPDATE takes SET decision=?,note=? WHERE review=? AND expires>? AND decision IS NULL').run(decision,decision==='changes'?note:null,req.params.key,Date.now());
-    if (!saved.changes) fail(409,'This review has already closed. Refresh the review page.');
+    transaction(db,()=>{
+      const saved = db.prepare('UPDATE takes SET decision=?,note=? WHERE review=? AND expires>? AND decision IS NULL')
+        .run(decision,decision==='changes'?note:null,req.params.key,Date.now());
+      if (!saved.changes) fail(409,'This review has already closed. Refresh the review page.');
+      db.prepare('INSERT OR REPLACE INTO review_signoffs(take,reviewer,decided) VALUES (?,?,?)').run(id,reviewer.trim(),Date.now());
+    });
     res.redirect(303,'/review/'+req.params.key);
   });
 }
@@ -173,6 +200,7 @@ export function registerMicrophone(app) {
 }
 
 export function stationAudio(app,db,renderVoice) {
+  registerExports(app,db);
   function current(req,form,replacing=false) {
     const spot = db.prepare('SELECT script,version FROM spots WHERE station=? AND id=?').get(req.station.id,req.spot.id);
     const take = db.prepare('SELECT id,review,expires,decision FROM takes WHERE spot=?').get(req.spot.id);
@@ -190,8 +218,9 @@ export function stationAudio(app,db,renderVoice) {
     db.prepare('DELETE FROM render_jobs WHERE spot=?').run(req.spot.id);
   }
   app.get('/spots/:id/audio',(req,res) => {
-    const row = db.prepare('SELECT spot,id,audio,mime FROM takes WHERE spot=?').get(req.spot.id);
+    const row = db.prepare('SELECT t.spot,t.id,t.audio,t.mime,s.title,s.target,COALESCE(v.edition,1) AS edition FROM takes t JOIN spots s ON t.spot=s.id LEFT JOIN spot_versions v ON v.spot=t.spot WHERE t.spot=?').get(req.spot.id);
     if (!row) fail(404,'No recording is available.');
+    if (req.query.take!==undefined && req.query.take!==row.id) fail(409,'Reopen the spot to load the latest recording.');
     sendAudio(req,res,row,req.query.download==='1');
   });
   app.post('/spots/:id/audio',express.raw({type:'audio/wav',limit,inflate:false}),(req,res) => {
@@ -228,14 +257,17 @@ export function stationAudio(app,db,renderVoice) {
     transaction(db,() => {
       current(req,req.body);
       if (!req.body.take) fail(409,'Save a recording first.');
-      db.prepare('UPDATE takes SET review=?,expires=?,decision=NULL,note=NULL WHERE spot=? AND (review IS NULL OR expires<=?)').run(token(),Date.now()+week,req.spot.id,Date.now());
+      const shared = db.prepare(`UPDATE takes SET review=?,expires=?,
+        decision=CASE WHEN decision='approved' THEN decision END,note=NULL
+        WHERE spot=? AND (review IS NULL OR expires<=?)`).run(token(),Date.now()+week,req.spot.id,Date.now());
+      if (shared.changes) db.prepare("DELETE FROM review_signoffs WHERE take=? AND NOT EXISTS(SELECT 1 FROM takes WHERE id=? AND decision='approved')").run(req.body.take,req.body.take);
     });
-    res.redirect(303,'/spots/'+req.spot.id);
+    res.redirect(303,'/spots/'+req.spot.id+'#client-review');
   });
   app.post('/spots/:id/revoke',(req,res) => {
     transaction(db,() => {
       current(req,req.body);
-      db.prepare('UPDATE takes SET review=NULL,expires=NULL,decision=NULL,note=NULL WHERE spot=? AND review=?').run(req.spot.id,req.body.review || '');
+      db.prepare('UPDATE takes SET review=NULL,expires=NULL WHERE spot=? AND review=?').run(req.spot.id,req.body.review || '');
     });
     res.redirect(303,'/spots/'+req.spot.id);
   });

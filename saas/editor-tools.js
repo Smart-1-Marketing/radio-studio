@@ -1,22 +1,103 @@
 const words = document.querySelector('#script-words');
 if (words) {
+  const form = document.querySelector('#edit-script');
   const count = document.querySelector('#word-count');
   const clock = document.querySelector('#read-clock');
-  const updateTiming = () => {
-    const dirty = words.value!==words.defaultValue;
+  const target = Number(form.dataset.target);
+  const fit = document.querySelector('#slot-fit');
+  const terms = document.querySelector('.script-terms');
+  const undo = document.querySelector('#reset-script');
+  const speech = document.querySelector('#spoken-view');
+  const copy = document.querySelector('#copy-script');
+  const status = document.querySelector('#edit-status');
+  const notice = document.querySelector('#restore-note');
+  const draftKey = 'studio-copy-'+form.dataset.draft;
+  const dirty = ()=>words.value!==words.defaultValue;
+  const defaultCopy = words.defaultValue;
+  let normalize = value=>value;
+  let saved;
+  try {
+    // Saving a recorded script forks it. Retire only the matching local copy
+    // after the server returns the successfully saved revision.
+    if (form.dataset.parent) {
+      const parent = 'studio-copy-'+form.dataset.parent;
+      const previous = JSON.parse(sessionStorage.getItem(parent));
+      if (previous?.text?.trim()===defaultCopy.trim()) sessionStorage.removeItem(parent);
+    }
+    const draft = JSON.parse(sessionStorage.getItem(draftKey));
+    if (draft && draft.savedAt>Date.now()-1800000 && typeof draft.text==='string' && draft.text!==defaultCopy && draft.text.length<=words.maxLength) {
+      saved = draft.text;
+      notice.hidden = false;
+    } else sessionStorage.removeItem(draftKey);
+  } catch { /* The editor still works without session storage. */ }
+  function updateTiming() {
+    const changed = dirty();
     const controls = document.querySelector('#record-actions');
-    if (controls) controls.disabled = dirty;
+    if (controls) controls.disabled = changed;
     const link = document.querySelector('.record-link');
-    if (link) link.hidden = dirty;
-    document.querySelector('#save-reminder').hidden = !dirty;
-    for (const button of document.querySelectorAll('#client-review form[action$="/share"] button, #recording form[action$="/versions"] button, #snap form[action$="/snap"] button'))
-      button.disabled = dirty;
-    const total = words.value.trim().split(/\s+/).filter(Boolean).length;
-    count.textContent = total + (total === 1 ? ' word' : ' words');
-    clock.textContent = 'About ' + Math.ceil(total / Number(clock.dataset.rate)) + ' sec to read';
+    if (link) link.hidden = changed;
+    form.querySelector('button:not([type])').disabled = !changed;
+    undo.hidden = !changed;
+    document.querySelector('#save-reminder').hidden = !changed;
+    for (const button of document.querySelectorAll('#client-review form[action$="/share"] button, form[action$="/versions"] button, #snap form[action$="/snap"] button'))
+      button.disabled = changed;
+    const text = words.value.trim();
+    const spoken = normalize(text);
+    const total = spoken.split(/\s+/).filter(Boolean).length;
+    const rate = Number(clock.dataset.rate);
+    const spare = Math.floor(target*rate)-total;
+    count.textContent = total + (total===1?' word':' words');
+    clock.textContent = '~'+Math.ceil(total/rate)+'s read / '+target+'s';
+    fit.textContent = spare<0?'Trim about '+(-spare)+' words':spare>6?'Room for '+spare+' words':'Fits the slot';
+    fit.classList.toggle('over',spare<0);
+    speech.hidden = spoken===text.replace(/\s+/g,' ');
+    speech.querySelector('p').textContent=spoken;
+    if (terms) terms.hidden = text.includes(terms.querySelector('p').textContent);
+  }
+  function edited() {
+    updateTiming();
+    notice.hidden = true;
+    status.textContent = '';
+    try {
+      if (dirty()) {
+        sessionStorage.setItem(draftKey,JSON.stringify({text:words.value,savedAt:Date.now()}));
+        status.textContent = 'Unsaved edits kept in this tab for 30 minutes.';
+      } else sessionStorage.removeItem(draftKey);
+    } catch { if (dirty()) status.textContent='Temporary storage unavailable. Save before leaving.'; }
+  }
+  const replace = text=>{words.value = text; edited(); words.focus();};
+  document.querySelector('#restore-copy').onclick = ()=>replace(saved);
+  document.querySelector('#discard-copy').onclick = edited;
+  undo.onclick = ()=>replace(defaultCopy);
+  if (terms) terms.querySelector('button').onclick = ()=>{
+    const text = (words.value.trim()+'\n'+terms.querySelector('p').textContent).trim();
+    if (text.length>words.maxLength) { status.textContent='Shorten the script before adding the disclaimer.'; return; }
+    replace(text);
   };
-  words.addEventListener('input', updateTiming);
+  copy.hidden = false;
+  copy.onclick = async ()=>{
+    try {await navigator.clipboard.writeText(words.value); status.textContent='Script copied.';}
+    catch { words.select(); status.textContent='Select Copy to copy this script.'; }
+  };
+  const protect = ()=>{
+    undo.disabled = words.readOnly;
+    document.querySelector('#restore-copy').disabled = words.readOnly;
+    if (terms) terms.querySelector('button').disabled = words.readOnly;
+  };
+  new MutationObserver(protect).observe(words,{attributes:true,attributeFilter:['readonly']});
+  words.addEventListener('input', edited);
   window.addEventListener('pageshow',updateTiming);
+  words.addEventListener('keydown',event=>{
+    if ((event.metaKey || event.ctrlKey) && event.key==='Enter' && dirty() && !words.readOnly) {
+      event.preventDefault();
+      form.requestSubmit();
+    }
+  });
+  updateTiming();
+  import('/src/services/speech.js').then(({normalizeForSpeech})=>{
+    normalize = text=>normalizeForSpeech(text).spoken;
+    updateTiming();
+  }).catch(()=>{ /* Retain the plain word counter if the speech helper is unavailable. */ });
 }
 
 const client = document.querySelector('#draft-client');
@@ -44,3 +125,43 @@ if (copyLink) copyLink.onclick = async () => {
     message.textContent = ' Select Copy to copy this ' + label.toLowerCase() + '.';
   }
 };
+
+const share = document.querySelector('[data-share-link]');
+if (share && navigator.share) {
+  share.hidden = false;
+  share.onclick = async ()=>{
+    const url = document.querySelector('#review-link').value;
+    try { await navigator.share({url}); }
+    catch (error) {
+      if (error.name!=='AbortError') document.querySelector('#copy-status').textContent='Use Copy link to share this privately.';
+    }
+  };
+}
+
+const note = document.querySelector('#client-review blockquote');
+const player = document.querySelector('#recording > audio');
+if (note && player) {
+  const linkTimestamps = ()=>{
+    const parts = note.textContent.split(/(\[\d{1,2}:[0-5]\d\])/);
+    note.replaceChildren();
+    parts.forEach((part,i)=>{
+      if (i%2===0) { note.append(part); return; }
+      const [m,s] = part.slice(1,-1).split(':').map(Number);
+      const seconds = 60*m+s;
+      if (seconds>=player.duration) { note.append(part); return; }
+      const button=document.createElement('button');
+      button.className='link cue';
+      button.type='button';
+      button.textContent=part;
+      button.setAttribute('aria-label','Listen from '+part.slice(1,-1));
+      button.onclick=()=>{
+        player.currentTime=seconds;
+        player.focus();
+        player.play().catch(()=>player.focus());
+      };
+      note.append(button);
+    });
+  };
+  if (player.readyState) linkTimestamps();
+  else player.addEventListener('loadedmetadata',linkTimestamps,{once:true});
+}

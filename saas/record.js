@@ -1,3 +1,5 @@
+import { readPCM, micPCM, analyze, selectionPeak, gainToTarget, cutWav, timing } from './audio-tools.js';
+
 (() => {
   const controls = document.querySelector('#record-actions');
   if (!controls) return;
@@ -6,11 +8,15 @@
   const form = controls.querySelector('#upload');
   const upload = form.querySelector('button');
   const options = controls.querySelector('#record-options');
+  const previous=controls.querySelector('#load-audio');
   const record = controls.querySelector('#record');
   const message = controls.querySelector('#record-status');
   const elapsed = controls.querySelector('#record-time');
   const level = controls.querySelector('meter');
   const prompter = controls.querySelector('#prompter');
+  const words=prompter.querySelector('p');
+  const scroll=prompter.querySelector('#scroll-script');
+  const pace=prompter.querySelector('#scroll-pace');
   const preview = controls.querySelector('#record-preview');
   const player = preview.querySelector('audio');
   const saveButton = preview.querySelector('#save-take');
@@ -23,16 +29,25 @@
   // A take belongs to one specific saved script. Keep the words visible
   // throughout the read and protect the draft until it's saved or discarded.
   function updateControls() {
-    const busy = Boolean(capture || take || saving);
+    const busy = Boolean(capture || take || saving || reading);
     if (script) script.readOnly = busy;
     record.hidden = Boolean(take);
-    record.disabled = saving || Boolean(capture && !capture.ready);
+    record.disabled = saving || reading || Boolean(capture && !capture.ready);
     record.textContent = capture?.ready ? 'Stop recording' : 'Record with microphone';
     controls.classList.toggle('on-air', Boolean(capture?.ready));
-    level.hidden = !capture?.ready;
+    level.hidden = live.hidden = !capture?.ready;
+    label.textContent=capture?.ready?'Recording':take?'Local preview':reading?'Reading WAV':'Ready to record';
+    if (!snap && !capture?.ready) {
+      countdown.textContent=target+' sec slot';
+      countdown.classList.remove('over-time');
+    }
+    controls.classList.toggle('has-take',Boolean(take));
+    if (edit) edit.querySelector('fieldset').disabled=saving;
+    if (upload) controls.querySelector('input[type=file]').disabled=reading;
     if (options) options.hidden = busy;
     preview.hidden = !take;
-    if (upload) upload.disabled = saving;
+    if (upload) upload.disabled = saving || reading;
+    if (previous) previous.disabled = busy;
     if (consent) consent.disabled = saving;
     discard.disabled = saveButton.disabled = saving;
     if (busy) window.addEventListener('beforeunload',warn);
@@ -47,11 +62,16 @@
   }
   function clearTake() {
     player.pause();
+    clearTimeout(renderTimer);
     if (take) URL.revokeObjectURL(download.href);
     player.removeAttribute('src');
     player.load();
     download.removeAttribute('href');
     take = null;
+    clip = null;
+    if (edit) {
+      for (const slider of [from,to]) slider.onkeydown=null;
+    }
   }
   discard.onclick = () => {
     clearTake();
@@ -112,26 +132,234 @@
     }
     saving = false;
     updateControls();
+    message.focus();
   }
-  form.onsubmit = event => {
+  const wave=controls.querySelector('#audio-wave');
+  const live=controls.querySelector('#live-levels');
+  const label=controls.querySelector('#mic-label');
+  const edit=controls.querySelector('#audio-edit');
+  const from=controls.querySelector('#trim-start');
+  const to=controls.querySelector('#trim-end');
+  const trim=controls.querySelector('#cut-quiet');
+  const reset=controls.querySelector('#reset-trim');
+  const adjust=controls.querySelector('#match-peak');
+  const target=Number(controls.dataset.target);
+  const countdown=controls.querySelector('#mic-target');
+  const advice=controls.querySelector('#audio-advice');
+  const levels=new Float32Array(130);
+  let clip, reading=false, renderTimer;
+
+  // Render actual per-channel PCM peaks, downsampled to the screen's width.
+  // The playhead tracks the trimmed player against the original timeline.
+  function draw(canvas,peaks,start=0,end=1,position=-1,gain=1) {
+    const g=canvas.getContext('2d');
+    if (!g) return;
+    const w=canvas.width,h=canvas.height;
+    g.clearRect(0,0,w,h);
+    g.fillStyle='#36526a';
+    g.fillRect(0,h/2,w,1);
+    for (let x=0;x<w;x+=6) {
+      const active=x>=start*w && x<end*w;
+      let amplitude=0;
+      for (let i=Math.floor(x/w*peaks.length);i<Math.ceil((x+6)/w*peaks.length) && i<peaks.length;i++)
+        amplitude=Math.max(amplitude,peaks[i]);
+      amplitude*=active?gain:1;
+      const height=Math.max(2,Math.sqrt(Math.min(amplitude,1))*h*.94);
+      g.fillStyle=!active?'#3e5267':amplitude>.999?'#ff845e':x<position*w?'#f5fffb':'#8df1cc';
+      g.fillRect(x,(h-height)/2,4,height);
+    }
+    for (const p of [start,end,position]) if (p>=0) {
+      g.fillStyle=p===position?'#ff835d':'#8df1cc';
+      g.fillRect(Math.min(w-3,p*w),0,3,h);
+    }
+  }
+  function paint() {
+    if (!clip) return;
+    const {source,info,start,end,gain}=clip;
+    const position=(start+player.currentTime*source.rate)/source.frames;
+    draw(wave,info.peaks,start/source.frames,end/source.frames,position,gain);
+  }
+  player.addEventListener('timeupdate',paint);
+  wave.onclick=event=>{
+    if (!clip || !Number.isFinite(player.duration)) return;
+    const rect=wave.getBoundingClientRect();
+    const {source,start,end}=clip;
+    const frame=source.frames*(event.clientX-rect.left)/rect.width;
+    player.currentTime=(Math.min(end,Math.max(start,frame))-start)/source.rate;
+    paint();
+  };
+  function readout() {
+    const {source,info,start,end}=clip;
+    const {channels,bits,rate}=source;
+    const peak=selectionPeak(source,info,start,end);
+    clip.gain=adjust?.checked ? gainToTarget(peak) : 1;
+    const level=peak*clip.gain;
+    const format=seconds=>seconds.toFixed(3)+' s';
+    const duration=(end-start)/rate;
+    controls.querySelector('#audio-format').textContent=rate/1000+' kHz · '+bits+'-bit · '+(channels===1?'mono':'stereo');
+    controls.querySelector('#audio-peak').textContent=level>0?'Peak '+(20*Math.log10(level)).toFixed(1)+' dBFS':'Silent';
+    controls.querySelector('#audio-window').textContent=start || end!==source.frames ?
+      format(start/rate)+' – '+format(end/rate) : 'Full take';
+    controls.querySelector('#audio-length').textContent=snap?format(duration):timing(duration,target);
+    advice.textContent=peak<=.005?'Almost silent. Check your microphone before using this take.':
+      peak<.05?'Very quiet recording. Try moving closer to the microphone.':
+      peak>=.999?'Possible clipping in the original. Listen for distortion or try recording a little farther from the mic.':'';
+    advice.hidden=!advice.textContent;
+    if (!snap) {
+      controls.querySelector('#audio-in').textContent=format(start/rate);
+      controls.querySelector('#audio-out').textContent=format(end/rate);
+      from.setAttribute('aria-valuetext',format(start/rate));
+      to.setAttribute('aria-valuetext',format(end/rate));
+      from.value=start;
+      to.value=end;
+      trim.disabled=info.start===start && info.end===end || !info.start && info.end===source.frames;
+      reset.disabled=!start && end===source.frames && !adjust.checked;
+    }
+    paint();
+  }
+  function renderCut() {
+    clearTimeout(renderTimer);
+    renderTimer=undefined;
+    const {source,start,end,gain,file}=clip;
+    player.pause();
+    const old=download.getAttribute('href');
+    // Leave untouched imports byte-identical, including any cue metadata.
+    take=file && !start && end===source.frames && gain===1 ? file : cutWav(source,start,end,gain);
+    player.src=download.href=URL.createObjectURL(take);
+    if (old) URL.revokeObjectURL(old);
+    paint();
+  }
+  function loadClip(source,file=null) {
+    clip={source,file,info:analyze(source),start:0,end:source.frames,gain:1};
+    if (edit) {
+      edit.open=false;
+      adjust.checked=false;
+      from.max=to.max=source.frames;
+      // A range with integer frames exposes sample-aligned edits. A keypress
+      // moves about a hundredth of a second while the exact endpoint survives.
+      const arrow=(slider,event)=>{
+        if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(event.key)) return;
+        event.preventDefault();
+        const sign=['ArrowLeft','ArrowDown'].includes(event.key)?-1:1;
+        slider.value=Number(slider.value)+sign*Math.round(source.rate*(event.shiftKey ? .1 : .01));
+        resize(slider);
+        renderCut();
+      };
+      for (const slider of [from,to]) slider.onkeydown=event=>arrow(slider,event);
+    }
+    if (!snap && !Number(saveButton.dataset.replace)) saveButton.textContent=file?'Save uploaded take':'Save microphone take';
+    readout();
+    renderCut();
+    clock(Math.floor(source.frames/source.rate));
+    updateControls();
+    player.focus({preventScroll:true});
+    preview.scrollIntoView({block:'nearest'});
+  }
+  function resize(slider) {
+    // Maintain at least 50 ms, or the whole clip if shorter.
+    player.pause();
+    const minimum=Math.min(clip.source.frames,Math.ceil(.05*clip.source.rate));
+    if (slider===from) clip.start=Math.min(Number(from.value),clip.end-minimum);
+    else clip.end=Math.max(Number(to.value),clip.start+minimum);
+    readout();
+  }
+  if (edit) {
+    for (const slider of [from,to]) {
+      slider.oninput=()=>{
+        resize(slider);
+        clearTimeout(renderTimer);
+        renderTimer=setTimeout(renderCut,140);
+      };
+      slider.onchange=()=>{resize(slider);renderCut();};
+    }
+    function cut(start,end) {
+      clip.start=start;
+      clip.end=end;
+      readout();
+      renderCut();
+    }
+    trim.onclick=()=>cut(clip.info.start,clip.info.end);
+    adjust.onchange=()=>cut(clip.start,clip.end);
+    reset.onclick=()=>{
+      adjust.checked=false;
+      cut(0,clip.source.frames);
+    };
+  }
+  async function previewWav(file) {
+    if (snap || saving || capture || reading || take || controls.disabled) return;
+    if (file?.size>12*1024*1024) {
+      message.textContent='Choose a WAV file of 12 MiB or less.';
+      return;
+    }
+    reading=true;
+    updateControls();
+    try {
+      const input=file || await fetch(previous.dataset.source,{redirect:'error'});
+      if (!file && !input.ok) throw new Error('Previous take unavailable.');
+      const bytes=await input.arrayBuffer();
+      const pcm=readPCM(bytes);
+      message.textContent=file?'Preview this WAV. It stays on this device until you save.':
+        'Editing a copy. The original recording stays with the previous version.';
+      loadClip(pcm,new Blob([bytes],{type:'audio/wav'}));
+      if (!file) {
+        edit.open=true;
+        saveButton.textContent='Save as a new take';
+      }
+    } catch {
+      message.textContent=file?'Please choose an uncompressed mono or stereo PCM WAV file.':
+        'Couldn’t load the previous recording. Reopen the spot and try again.';
+    } finally {
+      reading=false;
+      updateControls();
+    }
+  }
+  form.onsubmit=event=>{
     event.preventDefault();
     if (snap) return;
-    const file = form.querySelector('input[type=file]').files[0];
-    if (!take && file) save(file);
+    const file=form.querySelector('input[type=file]').files[0];
+    if (file) previewWav(file);
   };
-  saveButton.onclick = () => { if (take) save(take); };
+  if (previous) previous.onclick=()=>previewWav();
+  // Some touch browsers can finish an interrupted drag without a change event.
+  function flushCut() { if (renderTimer) renderCut(); }
+  download.addEventListener('click',flushCut);
+  saveButton.onclick=()=>{
+    flushCut();
+    if (take) save(take);
+  };
 
-  function wav(chunks,rate) {
-    const size = chunks.reduce((sum,c)=>sum+c.byteLength,0);
-    const buffer = new ArrayBuffer(44);
-    const header = new DataView(buffer);
-    function tag(at,str) { [...str].forEach((c,i)=>header.setUint8(at+i,c.charCodeAt(0))); }
-    tag(0,'RIFF'); header.setUint32(4,size+36,true); tag(8,'WAVE'); tag(12,'fmt ');
-    header.setUint32(16,16,true); header.setUint16(20,1,true); header.setUint16(22,1,true);
-    header.setUint32(24,rate,true); header.setUint32(28,rate*2,true);
-    header.setUint16(32,2,true); header.setUint16(34,16,true);
-    tag(36,'data'); header.setUint32(40,size,true);
-    return new Blob([buffer,...chunks],{type:'audio/wav'});
+  // Scroll only by request. The first visible lines have time to be read
+  // before moving. A manual swipe or key press hands control back immediately.
+  const settings=prompter.querySelector('.prompter-settings');
+  function checkScroll() {
+    if (!prompter.open) return;
+    // Show controls only for scripts that cannot fit in the recording area.
+    const limit=Math.min(window.innerHeight*.34,parseFloat(getComputedStyle(document.documentElement).fontSize)*18);
+    settings.hidden=words.scrollHeight<=Math.ceil(limit);
+  }
+  prompter.addEventListener('toggle',checkScroll);
+  window.addEventListener('resize',checkScroll);
+  checkScroll();
+  const wordCount=words.textContent.trim().split(/\s+/).length;
+  function resetScroll() {
+    if (!capture) return;
+    capture.scrollStart=capture.samples;
+    capture.scrollTop=words.scrollTop;
+  }
+  function scrollPrompter(session) {
+    if (!scroll.checked || !prompter.open || settings.hidden) return;
+    const height = words.scrollHeight;
+    const viewport = words.clientHeight;
+    if (!viewport || viewport>=height) return;
+    const seconds=(session.samples-session.scrollStart)/session.context.sampleRate;
+    const rate=height*Number(pace.value)/(wordCount*60);
+    const start=session.scrollTop || -Math.min(viewport*.28,rate*2.5);
+    const next=Math.min(height-viewport,Math.max(0,start+seconds*rate));
+    words.scrollTop=next;
+  }
+  scroll.onchange=pace.onchange=resetScroll;
+  for (const event of ['wheel','touchstart','keydown','pointerdown']) {
+    words.addEventListener(event,()=>{ if (capture) scroll.checked=false; },{passive:true});
   }
 
   function release(session) {
@@ -148,14 +376,11 @@
     prompter.open = false;
     message.textContent = reason || 'No audio was captured. Try recording again.';
     if (session.samples) {
-      take = wav(session.chunks,session.context.sampleRate);
-      player.src = download.href = URL.createObjectURL(take);
-      clock(Math.floor(session.samples / session.context.sampleRate));
+      loadClip(micPCM(session.chunks,session.context.sampleRate,session.samples));
       message.textContent = reason || (snap ? 'Your take is on this device. Listen before you send it.'
         : 'Your take is on this device. Save it to add it to this spot.');
     }
     updateControls();
-    if (take) player.focus();
   }
   window.addEventListener('pagehide',()=>{
     if (capture) finish(capture,'Recording interrupted.');
@@ -171,7 +396,7 @@
       session.timeout = setTimeout(()=>finish(session),1000);
       return;
     }
-    if (capture || take || saving) return;
+    if (capture || take || saving || reading) return;
     const session = capture = {chunks:[],samples:0};
     document.querySelector('#recording > audio')?.pause();
     clock(0);
@@ -202,16 +427,29 @@
         for (const sample of data) peak = Math.max(peak,Math.abs(sample));
       };
       level.value = 0;
+      levels.fill(0);
       session.timer = setInterval(()=>{
         level.value = Math.sqrt(peak/32768);
+        levels.copyWithin(0,1);
+        levels[levels.length-1]=peak/32768;
+        draw(live,levels);
         peak = 0;
-        clock(Math.floor(session.samples/context.sampleRate));
+        const seconds=Math.floor(session.samples/context.sampleRate);
+        clock(seconds);
+        if (!snap) {
+          countdown.textContent=seconds<target?(target-seconds)+' sec left':
+            seconds===target?'Target reached':(seconds-target)+' sec over';
+          countdown.classList.toggle('over-time',seconds>=target);
+        }
+        scrollPrompter(session);
       },100);
       context.createMediaStreamSource(stream).connect(node);
       node.connect(context.destination);
       session.ready = true;
       prompter.open = true;
-      prompter.querySelector('p').scrollTop = 0;
+      checkScroll();
+      words.scrollTop=0;
+      resetScroll();
       updateControls();
       controls.scrollIntoView({block:'center'});
       message.textContent = 'Recording. Stops automatically after 90 seconds.';
