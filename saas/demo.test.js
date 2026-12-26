@@ -47,6 +47,8 @@ test('demo offers samples, copy, download and trial without sending or saving a 
   assert.equal(tools.status,200);
   assert.match(tools.headers.get('content-type'),/javascript/);
   assert.doesNotMatch(await tools.text(),/fetch\(|XMLHttpRequest|innerHTML/);
+  assert.doesNotMatch(html,/start-save/);
+  assert.equal((await get('/start-save.js')).headers.get('location'),'/login');
   assert.equal(await (await get('/demo',owner)).text(),html);
   assert.doesNotMatch(html,/Private workspace|Private business|Private brief/);
   assert.notEqual((await post('/demo',{advertiser:'untrusted'})).status,200);
@@ -174,4 +176,16 @@ test('shortening protects exact client facts, keeps edits and reports remaining 
     assert.equal(timing(stillLong,15,156).over,true);
     assert.equal(shorter(stillLong,156,...longer),stillLong);
   }
+});
+
+test('a trial handoff keeps valid edits and openings by style without accepting broken alternatives',()=>{
+  const draft={savedAt:10,advertiser:'Harbor Books',offer:'New arrivals',cta:'Visit today',title:'Reading',
+    tone:'direct',script:'Visit Harbor Books.',hook:1,edits:{
+      direct:{text:'Visit Harbor Books.',copy:'Come by.'}, custom:{text:'My own read.',copy:''},
+      conversational:{text:'A'.repeat(8001),copy:''},playful:{text:45,copy:'Maybe.'},other:{text:'Extra',copy:''}},
+    openings:{playful:2,direct:1,custom:9,unrecognized:1}};
+  const saved=takeBrief({getItem:()=>JSON.stringify(draft),removeItem:()=>{}},20);
+  assert.deepEqual(saved.edits,{direct:draft.edits.direct,custom:draft.edits.custom});
+  assert.deepEqual(saved.openings,{playful:2,direct:1});
+  assert.equal(saved.script,draft.script);
 });

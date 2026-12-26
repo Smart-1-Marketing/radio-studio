@@ -173,6 +173,17 @@ function parseDraft(raw,now) {
   if (draft.target!==undefined && !lengths.includes(draft.target)) return;
   if (draft.hook!==undefined && ![0,1,2].includes(draft.hook)) return;
   if (draft.pace!==undefined && (typeof draft.pace!=='string' || !Object.hasOwn(voicePaces,draft.pace))) return;
+  // Ignore damaged alternatives without sacrificing the selected script.
+  if (draft.edits) {
+    const valid=value=>typeof value==='string' && value.length<=limits.script && !value.includes('\0');
+    draft.edits=Object.fromEntries(Object.entries(draft.edits).filter(([key,edit])=>
+      Object.hasOwn(tones,key) && valid(edit?.text) && valid(edit?.copy)));
+  }
+  if (draft.openings) {
+    draft.openings=Object.fromEntries(Object.entries(draft.openings).filter(([key,n])=>
+      Object.hasOwn(tones,key) && [0,1,2].includes(n)));
+  }
+  if (typeof draft.requestId!=='string' || !/^[a-f0-9]{64}$/.test(draft.requestId)) delete draft.requestId;
   return draft;
 }
 
@@ -369,7 +380,7 @@ function setupMeter() {
   };
 }
 
-function start(form) {
+export function start(form,setupSave) {
   const {client,advertiser,offer,cta,script,title,pace,hook} = form.elements;
   const radio=name=>form.querySelector('input[name='+name+']:checked').value;
   const choose=(name,value)=>{ form.querySelector('input[name='+name+'][value="'+value+'"]').checked=true; };
@@ -402,6 +413,7 @@ function start(form) {
     } else byId('demo-result').textContent='Brief updated. Review the selected lines before saving.';
   });
   let previous,restored=false,priorClient=client?.value,reuse;
+  let pendingFacts;
   const isProfile=value=>value && value!=='new' && value!=='spec';
   function fields(selected=style()) {
     const saved=isProfile(client?.value);
@@ -411,10 +423,16 @@ function start(form) {
     return {name,saved,args,text:sample(...args),opening,custom:selected==='custom'};
   }
   function snapshot(includeBlank=false) {
-    if (!includeBlank && ![advertiser,offer,cta,script,title].some(field=>field.value.trim())) return;
+    if (!includeBlank && !edits.size && ![advertiser,offer,cta,script,title].some(field=>field.value.trim())) return;
     const draft={savedAt:Date.now(),tone:style(),target:target(),pace:pace.value,hook:Number(hook.value)};
+    draft.edits=Object.fromEntries(edits);
+    draft.openings=Object.fromEntries(openings);
     for (const field of [advertiser,offer,cta,script,title]) draft[field.name]=field.value;
-    if (client) draft.client=client.value;
+    if (client) {
+      draft.client=client.value;
+      draft.requestId=form.elements.request_id.value;
+      draft.pendingFacts=pendingFacts;
+    }
     if (reuse) draft.reuse=reuse.snapshot();
     return draft;
   }
@@ -480,21 +498,23 @@ function start(form) {
     choose('tone',draft.tone);
     choose('target',draft.target || 30);
     pace.value=draft.pace || '156';
+    edits.clear();
+    openings.clear();
+    for (const [tone,edit] of Object.entries(draft.edits || {})) edits.set(tone,edit);
+    for (const [tone,opening] of Object.entries(draft.openings || {})) openings.set(tone,opening);
     openings.set(draft.tone,draft.hook || 0);
-    if (script.value) remember();
+    if (script.value && !edits.has(draft.tone)) remember();
   }
   function stash() {
     const draft=snapshot(true);
     if (client) draft.client=priorClient;
-    const pending=new Map(edits);
-    const variants=new Map(openings);
     previous=()=>{
       restore(draft);
+      if (client) {
+        form.elements.request_id.value=draft.requestId;
+        pendingFacts=draft.pendingFacts;
+      }
       reuse?.restore(draft.reuse);
-      edits.clear();
-      openings.clear();
-      for (const [tone,edit] of pending) edits.set(tone,edit);
-      for (const [tone,opening] of variants) openings.set(tone,opening);
     };
   }
   const compare=byId('compare-dialog');
@@ -574,7 +594,13 @@ function start(form) {
   };
   function fillExample(clear) {
     reuse?.reset();
-    if (client) priorClient=client.value=clear?selected:'spec';
+    if (client) {
+      priorClient=client.value=clear?selected:'spec';
+      // A deliberate reset starts a separate spot, even after a lost response.
+      pendingFacts=undefined;
+      form.elements.request_id.value=Array.from(crypto.getRandomValues(new Uint8Array(32)),
+        n=>n.toString(16).padStart(2,'0')).join('');
+    }
     for (const field of [advertiser,offer,cta]) field.value=clear?'':example[field.name];
     title.value='';
     edits.clear();
@@ -600,11 +626,21 @@ function start(form) {
       } else if (last && (selected==='new' || last.client===selected) &&
                  Array.from(client.options).some(c=>c.value===last.client)) {
         restore(last);
+        if (last.requestId) {
+          form.elements.request_id.value=last.requestId;
+          if (typeof last.pendingFacts==='string') pendingFacts=last.pendingFacts;
+        }
         restored=last;
       } else sessionStorage.removeItem(scratch);
     } catch { /* Keep plain HTML functional if local storage is unavailable. */ }
-    form.addEventListener('submit',()=>{
-      try {sessionStorage.removeItem(scratch);} catch { /* Storage unavailable. */ }
+    setupSave(form,scratch,body=>{
+      // Recognize saved selections even if a just-created profile now hides them.
+      if (pendingFacts && !body.has('keep_facts')) body.set('retry_facts',pendingFacts);
+      pendingFacts=body.get('keep_facts') || pendingFacts;
+      cache();
+    });
+    form.addEventListener('input',event=>{
+      if (event.target.closest('#reuse-facts') || [client,advertiser,offer].includes(event.target)) pendingFacts=undefined;
     });
   }
   if (!demo) import('./client-facts-tools.js').then(({setupClientFacts})=>{
@@ -709,4 +745,4 @@ function start(form) {
   refresh();
   if (restored) byId('demo-result').textContent='Draft restored from this tab.';
 }
-if (typeof document!=='undefined' && byId('quickstart')) start(byId('quickstart'));
+if (typeof document!=='undefined' && byId('demo-fallback')) start(byId('quickstart'));

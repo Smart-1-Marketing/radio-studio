@@ -36,7 +36,10 @@ async function setup(t,providers={}) {
   const post = (fields,cookie=owner,site=origin)=>fetch(base+'/start',{
     method:'POST',headers:{origin:site,cookie},body:new URLSearchParams(fields),redirect:'manual'
   });
-  return {db,dir,owner,join,get,post};
+  const save = (fields,cookie=owner)=>fetch(base+'/start',{
+    method:'POST',headers:{origin,cookie,Accept:'application/json'},body:new URLSearchParams(fields),redirect:'manual'
+  });
+  return {db,dir,owner,join,get,post,save};
 }
 
 function spotUrl(response) {
@@ -277,4 +280,50 @@ test('failure while writing selected details rolls back the new client, spot and
     assert.equal(db.prepare('SELECT count(*) n FROM '+table).get().n,0);
   db.exec('DROP TRIGGER stop_profile');
   assert.equal((await post(fields)).status,303);
+});
+
+async function draftKey(get,path='/start') {
+  const html=await (await get(path)).text();
+  return /data-draft="([a-f0-9]{64})"/.exec(html)[1];
+}
+
+test('a lost save response can be retried after a new profile hides the chosen facts',async t=>{
+  const {get,save,db}=await setup(t);
+  assert.match(await (await get('/start')).text(),/src="\/start-save.js"/);
+  assert.equal((await get('/start-save.js')).status,200);
+  const data=withFacts({draft_key:await draftKey(get),script:'Come see us on Friday.'});
+  const expected={url:'/spots/1?saved=profile'};
+  assert.deepEqual(await (await save(data)).json(),expected);
+  assert.deepEqual(await (await save(data)).json(),expected);
+  const retry={...data,keep_facts:'',retry_facts:data.keep_facts};
+  assert.deepEqual(await (await save(retry)).json(),expected);
+  assert.equal((await save({...retry,script:'New words.'})).status,409);
+  assert.equal((await save({...retry,retry_facts:''})).status,409);
+  assert.equal(db.prepare('SELECT count(*) n FROM spots').get().n,1);
+  assert.equal(db.prepare('SELECT count(*) n FROM clients').get().n,1);
+  assert.equal(db.prepare('SELECT revision FROM client_profiles').get().revision,1);
+  const other=withFacts({advertiser:'Other Shop'},{name:'Other Shop'});
+  const fresh={...other,keep_facts:'',retry_facts:other.keep_facts,draft_key:data.draft_key};
+  assert.deepEqual(await (await save(fresh)).json(),{url:'/spots/2'});
+  assert.equal(db.prepare('SELECT count(*) n FROM client_profiles').get().n,1);
+  assert.equal(db.prepare('SELECT count(*) n FROM client_sites').get().n,1);
+});
+
+test('inline saves stay with the active login and client route, and validation permits a correction',async t=>{
+  const {get,save,join,db}=await setup(t);
+  const data={...campaign,request_id:token(),draft_key:await draftKey(get)};
+  const south=await join('South');
+  for (const r of [await save(data,south),await save({...data,draft_key:''}),await save({...data,initial_client:'1'})]) {
+    assert.equal(r.status,409);
+    assert.match((await r.json()).error,/sign-in changed/);
+  }
+  const invalid=await save({...data,offer:''});
+  assert.equal(invalid.status,400);
+  assert.match((await invalid.json()).error,/listeners/);
+  assert.equal(db.prepare('SELECT count(*) n FROM spots').get().n,0);
+  assert.deepEqual(await (await save(data)).json(),{url:'/spots/1'});
+  const client={...data,client:'1',request_id:token(),initial_client:'1',
+    draft_key:await draftKey(get,'/start?client=1')};
+  assert.deepEqual(await (await save(client)).json(),{url:'/spots/2'});
+  assert.equal(db.prepare('SELECT count(*) n FROM spots WHERE client=1 AND station=1').get().n,2);
 });
