@@ -285,19 +285,25 @@ function setup(panel) {
   fill.onchange=update;
   el('reset').onclick=()=>{ defaults(); update(); };
 
-  file.onchange=async()=>{
-    const chosen=file.files[0];
-    if (!chosen || saving) return;
+  const tracks=[...panel.querySelectorAll('[data-bed]')];
+  file.onchange=()=>previewTrack(file.files[0]);
+  for (const button of tracks) button.onclick=()=>{
+    file.value='';
+    previewTrack(null,button);
+  };
+  async function previewTrack(chosen,track) {
+    if ((!chosen && !track) || saving || file.disabled) return;
+    for (const button of tracks) button.setAttribute('aria-pressed','false');
     release();
     bed=null;
     resume=undefined;
     work.hidden=true;
-    if (chosen.size<4 || chosen.size>32*1024*1024 || !/\.(wav|mp3)$/i.test(chosen.name)) {
+    if (chosen && (chosen.size<4 || chosen.size>32*1024*1024 || !/\.(wav|mp3)$/i.test(chosen.name))) {
       status.textContent='Choose a PCM WAV or MP3 up to 32 MiB.';
       file.value='';
       return;
     }
-    file.disabled=true;
+    inputs.disabled=file.disabled=true;
     try {
       if (!voice) {
         status.textContent='Loading the saved voice…';
@@ -309,15 +315,18 @@ function setup(panel) {
         dryURL=URL.createObjectURL(original);
       }
       status.textContent='Balancing music with the voice…';
-      bed=await decode(await chosen.arrayBuffer(),false);
+      const music=track?await fetch('/beds/'+track.dataset.bed+'.mp3',{redirect:'error'}):chosen;
+      if (track && !music.ok) throw new Error();
+      bed=await decode(await music.arrayBuffer(),false);
+      if (track) track.setAttribute('aria-pressed','true');
       defaults();
       render();
       dry.disabled=wet.disabled=!blob;
     } catch {
       status.textContent=voice?bedError:'Reopen the spot and check the saved voice. Use audio up to 90 seconds.';
       file.value='';
-    } finally { file.disabled=false; }
-  };
+    } finally { inputs.disabled=file.disabled=false; }
+  }
 
   save.onclick=async()=>{
     if (!blob || saving || locked()) return;

@@ -1,3 +1,5 @@
+import { directorDialog } from './director.js';
+import { preferences } from './direction.js';
 import { reusableFacts, combinedNotes } from './client-facts.js';
 import { websiteHost } from './homepage.js';
 import { readFileSync } from 'node:fs';
@@ -115,7 +117,7 @@ function scriptDialogs() {
   </dialog>`;
 }
 
-function renderStart(station,clients=[],trial=false,selected=null,draftKey='',web=false) {
+function renderStart(station,clients=[],trial=false,selected=null,draftKey='',web=false,director=false) {
   const demo = !station;
   const profile = clients.find(c=>c.id===selected);
   const heading = demo ? 'Try a radio spot' : 'Create a commercial';
@@ -143,6 +145,7 @@ function renderStart(station,clients=[],trial=false,selected=null,draftKey='',we
       <a href="/trial" class="button light">Start a free trial</a></section>
       <fieldset id="quickstart" aria-label="Radio script demo" hidden>`:
       `<form method="post" action="/start" id="quickstart" data-draft="${draftKey}" data-initial-client="${profile?.id || 'new'}">
+        <input type="hidden" name="production" disabled>
         <input type="hidden" name="request_id" value="${token()}">`}
       <section class="start-brief">
         <div class="start-title">
@@ -157,7 +160,7 @@ function renderStart(station,clients=[],trial=false,selected=null,draftKey='',we
             ${saved?`<optgroup label="Saved clients">${saved}</optgroup>`:''}
           </select>`}
         <label id="start-name">Business name
-          <input name="advertiser" maxlength="120" placeholder="Juniper Coffee">
+          <input name="advertiser" maxlength="120" placeholder="${demo?'Juniper Coffee':'Juniper Coffee or junipercoffee.com'}">
         </label>
         ${demo?'':`<div id="reuse-suggestion" hidden>
           <span><b></b> is already in Clients.</span>
@@ -166,6 +169,8 @@ function renderStart(station,clients=[],trial=false,selected=null,draftKey='',we
         <div class="start-offer"><label for="start-offer">What should listeners know? <span id="start-extra" class="start-optional" hidden>Optional</span></label>
           <button type="button" class="link" id="promo-open" hidden>${icon('copy')} Paste promo</button></div>
         <textarea id="start-offer" name="offer" maxlength="1500" rows="3" placeholder="An offer, an event or a reason to stop by"></textarea>
+        ${demo?'':`<button id="dir-open" type="button" hidden>
+          <span>${commonIcon('sound',24)}</span><span>${director?'AI ':''}Commercial Director<small>Compare scripts, voice ideas and music</small></span>${icon('arrow')}</button>`}
         ${demo?'':`<button type="button" class="link" id="start-notes" hidden>Use saved client brief</button>
           <details id="reuse-facts" hidden>
             <summary>${commonIcon('folder',17)} <span>Keep for future spots</span></summary>
@@ -238,6 +243,7 @@ function renderStart(station,clients=[],trial=false,selected=null,draftKey='',we
     ${rehearsal()}
     ${promoDialog()}
     ${demo?'':researchDialog(web)}
+    ${demo?'':directorDialog(director)}
     ${scriptDialogs()}
     <script type="module" src="/${demo?'quickstart-tools':'start-save'}.js"></script>`,station,{library:true});
 }
@@ -275,6 +281,13 @@ function readForm(body) {
   if (tone==='custom' ? !script : !offer)
     fail(400,tone==='custom'?'Enter your script.':'Tell us what listeners should know.');
   const form={requestId,client,advertiser,offer,cta,tone,script,title,target:Number(target),hook:Number(hook)};
+  const production=field('production',180);
+  if (production) {
+    let plan;
+    try { plan=preferences(JSON.parse(production)); } catch { /* Invalid selection below. */ }
+    if (!plan || plan.tone!==tone) fail(400,'Choose a direction for the current script.');
+    form.plan=plan;
+  }
   const raw=field('keep_facts',6000);
   if (raw) {
     let keep;
@@ -342,6 +355,8 @@ function createSpot(db,station,form) {
     .run(station,business.id,title,brief,script,form.target).lastInsertRowid;
   db.prepare('INSERT INTO quickstart_requests(station,request_id,fingerprint,spot) VALUES (?,?,?,?)')
     .run(station,form.requestId,fingerprint,spot);
+  if (form.plan) db.prepare('INSERT INTO spot_directions(spot,tone,voice,bed) VALUES(?,?,?,?)')
+    .run(spot,form.plan.tone,form.plan.voice,form.plan.bed);
   const profile=form.keep && keepClientFacts(db,station,business,form,created);
   if (profile) db.prepare('INSERT INTO quickstart_profiles(spot,result) VALUES(?,?)').run(spot,profile);
   return {spot,profile};
@@ -354,7 +369,7 @@ export function registerDemo(app) {
   app.get('/quickstart-tools.js',(req,res)=>res.type('js').send(tools));
 }
 
-export function registerQuickstart(app,{db,researchBusiness}) {
+export function registerQuickstart(app,{db,researchBusiness,director}) {
   db.exec(`CREATE TABLE IF NOT EXISTS quickstart_requests(
     station INTEGER NOT NULL REFERENCES stations(id), request_id TEXT NOT NULL, fingerprint TEXT NOT NULL,
     spot INTEGER NOT NULL REFERENCES spots(id), PRIMARY KEY(station,request_id)
@@ -377,7 +392,7 @@ export function registerQuickstart(app,{db,researchBusiness}) {
     if (selected!==undefined && !clients.some(c=>String(c.id)===selected))
       fail(404,'This client is unavailable.');
     const draftKey = digest('radio-draft:'+req.sessionHash+':'+(selected || ''));
-    res.send(renderStart(req.station,clients,trial && !selected,Number(selected),draftKey,Boolean(researchBusiness)));
+    res.send(renderStart(req.station,clients,trial && !selected,Number(selected),draftKey,Boolean(researchBusiness),Boolean(director)));
   });
   app.post('/start',(req,res)=>{
     const json=req.get('Accept')==='application/json';

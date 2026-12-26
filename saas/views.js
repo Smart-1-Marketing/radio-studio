@@ -11,7 +11,7 @@ function field(label, name, type = 'text', attrs = '') {
 }
 function workspaceNav(station,trial,reminder) {
   const initial = esc([...station.name.trim()][0]?.toUpperCase());
-  const destinations = [['/','library','Spot library'],['/clients','people','Clients'],['/approvals','circle','Approvals'],['/team','people','Team'],['/usage','levels','Usage'],
+  const destinations = [['/','library','Spot library'],['/clients','people','Clients'],['/approvals','circle','Approvals'],['/voices','mic','Edison Voice'],['/team','people','Team'],['/usage','levels','Usage'],
     ...(station.role==='owner' ? [['/billing','folder','Billing'],['/branding','sound','Station branding']] : []),['/security','circle','Security']];
   const shortcuts = [...(station.expired?[]:[['/start','plus','New spot']]), ...destinations,['/updates','bell','Updates']];
   const unread=station.updates || 0;
@@ -138,7 +138,7 @@ function specClient(spot,clients) {
   </details></section>`;
 }
 
-export function editor(station,spot,{options,canWrite,clients,audio,revisions,fields,recorded,saved,notice,brand,edition,draftKey,feedback,clientPanel,snap,sourceNote,parentKey,history}) {
+export function editor(station,spot,{direction,options,canWrite,clients,audio,revisions,fields,recorded,saved,notice,brand,edition,draftKey,feedback,clientPanel,snap,sourceNote,parentKey,history}) {
   const words = countWords(spot.script);
   const client = clients.find(c=>c.id===spot.client);
   const path = '/spots/'+spot.id;
@@ -175,6 +175,7 @@ export function editor(station,spot,{options,canWrite,clients,audio,revisions,fi
             <button type="button" class="quiet" id="copy-script" aria-label="Copy script" title="Copy script" hidden>${icon('copy',17)} Copy</button></div>
           </div>
           ${sourceNote || ''}
+          ${direction || ''}
           ${brand?.pronunciation?`<p class="brand-tip">${icon('sound',17)} <strong>Pronunciation</strong> ${esc(brand.pronunciation)}</p>`:''}
           <form action="${path}/script" id="edit-script" method="post"${client?' data-client':''} data-draft="${draftKey}" data-parent="${parentKey}" data-target="${spot.target}">${fields}
             <input type="hidden" name="version" value="${spot.version}">

@@ -413,7 +413,7 @@ export function start(form,setupSave) {
     } else byId('demo-result').textContent='Brief updated. Review the selected lines before saving.';
   });
   let previous,restored=false,priorClient=client?.value,reuse;
-  let pendingFacts;
+  let pendingFacts,production,fromDirector=false;
   const isProfile=value=>value && value!=='new' && value!=='spec';
   function fields(selected=style()) {
     const saved=isProfile(client?.value);
@@ -432,6 +432,7 @@ export function start(form,setupSave) {
       draft.client=client.value;
       draft.requestId=form.elements.request_id.value;
       draft.pendingFacts=pendingFacts;
+      draft.production=production;
     }
     if (reuse) draft.reuse=reuse.snapshot();
     return draft;
@@ -447,6 +448,12 @@ export function start(form,setupSave) {
   }
   function refresh() {
     const {name,saved,text,opening,custom}=fields();
+    if (client) {
+      const selectedPlan=production?.tone===style()?production:null;
+      const control=form.elements.production;
+      control.disabled=!selectedPlan;
+      control.value=selectedPlan?JSON.stringify(selectedPlan):'';
+    }
     byId('start-name').hidden=saved;
     advertiser.disabled=saved;
     advertiser.required=!saved;
@@ -491,6 +498,7 @@ export function start(form,setupSave) {
   function restore(draft) {
     for (const field of [advertiser,offer,cta,script,title]) field.value=draft[field.name];
     if (client) {
+      production=draft.production;
       if (draft.client) client.value=draft.client;
       else if (advertiser.value===example.advertiser) client.value='spec';
       priorClient=client.value;
@@ -595,6 +603,7 @@ export function start(form,setupSave) {
   function fillExample(clear) {
     reuse?.reset();
     if (client) {
+      production=undefined;
       priorClient=client.value=clear?selected:'spec';
       // A deliberate reset starts a separate spot, even after a lost response.
       pendingFacts=undefined;
@@ -666,6 +675,40 @@ export function start(form,setupSave) {
       offer.focus();
     };
   }).catch(()=>{ /* The brief still works without optional profile tools. */ });
+  if (!demo) import('./director-tools.js').then(({setupDirector})=>{
+    setupDirector({
+      brief:()=>({client:client.value,advertiser:fields().name,offer:offer.value.trim(),cta:cta.value.trim(),
+        target:target(),tone:style()==='custom'?'conversational':style(),script:script.value,
+        pace:pace.value,disclaimer:profile().disclaimer||'',plan:production}),
+      research:({advertiser:name})=>{
+        const site=!fields().saved && /^(?:https?:\/\/)?[a-z0-9.-]+\.[a-z]{2,}(?:\/[^\s]*)?$/i.test(name);
+        const open=byId('research-open');
+        if (!open.hidden && (site || !offer.value.trim())) {
+          fromDirector=true;
+          open.click();
+          const domain=byId('research-domain');
+          if (site) {
+            byId('research-choose-site').click();
+            domain.value=name;
+            byId('research-import').click();
+          } else if (domain.value && !profile().notes) byId('research-import').click();
+          else if (name && !profile().notes) byId('research-choose-web')?.click();
+        } else if (!name) advertiser.focus();
+        else offer.focus();
+      },
+      apply:({copy,plan,target:slot})=>{
+        stash();
+        production=plan;
+        choose('tone',plan.tone);
+        choose('target',slot);
+        script.value=copy;
+        remember(); refresh(); cache();
+        byId('demo-result').textContent='Direction applied. Save the spot to use these choices in the studio.';
+        script.focus();
+      }
+    });
+    byId('research-dialog').addEventListener('close',()=>{ fromDirector=false; });
+  }).catch(()=>{ /* Standard scripts remain available. */ });
   if (!demo) import('./research-tools.js').then(({setupResearch})=>{
     setupResearch({
       company:()=>fields().name,
@@ -678,9 +721,18 @@ export function start(form,setupSave) {
         refresh();
         if (host) reuse?.setSource(host);
         cache();
-        if (!fields().name) advertiser.focus();
-        else offer.focus();
-        byId('demo-result').textContent='Facts added. Check the script or choose Undo to go back.';
+        if (fromDirector && host && !fields().saved && /^(?:https?:\/\/)?[a-z0-9.-]+\.[a-z]{2,}(?:\/[^\s]*)?$/i.test(fields().name)) {
+          advertiser.value='';
+          refresh(); cache();
+        }
+        if (!fields().name) {
+          byId('demo-result').textContent='Facts added. Enter the business name as listeners should hear it.';
+          advertiser.focus();
+        } else if (fromDirector) byId('dir-open').click();
+        else {
+          offer.focus();
+          byId('demo-result').textContent='Facts added. Check the script or choose Undo to go back.';
+        }
       }
     });
   }).catch(()=>{ /* Keep editing available if the optional helper cannot load. */ });
@@ -698,6 +750,7 @@ export function start(form,setupSave) {
       if (isProfile(client.value) || isProfile(priorClient)) {
         if (snapshot()) stash();
         for (const field of [advertiser,offer,title]) field.value='';
+        production=undefined;
         edits.clear();
         openings.clear();
         cta.value=profile().cta || '';

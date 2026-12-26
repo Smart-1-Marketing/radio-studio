@@ -1,3 +1,4 @@
+import { reads } from './direction.js';
 import { publicApprovals, activeBoards } from './approvals.js';
 import { publicBrand } from './branding.js';
 import { loudnessPanel } from './loudness.js';
@@ -115,6 +116,8 @@ export function recorder(spot,path,current,canRender,take,snap=false,consent='')
         <small>Start with the previous version’s recording. Its audio and approvals stay intact.</small>
       </div>`:''}
       ${!snap && canRender ? `<form method="post" action="${path}/render">${current}
+        ${spot.stockReads?.length>1?`<label>Studio voice<select name="read">${spot.stockReads.map(read=>
+          `<option value="${read}"${read===spot.direction?.voice?' selected':''}>${reads[read]}</option>`).join('')}</select></label>`:''}
         <button>${take?'Replace with AI voice':'Create AI voiceover'}</button>
         <small>Uses one AI voice attempt.</small></form>` : ''}
       <form id="upload" method="post" action="${action}">${current}
@@ -221,7 +224,7 @@ export function registerMicrophone(app) {
   app.get('/microphone.js',(req,res)=>res.type('js').send(workletJs));
 }
 
-export function stationAudio(app,db,renderVoice) {
+export function stationAudio(app,db,renderVoice,stockReads=['natural']) {
   registerExports(app,db);
   function current(req,form,replacing=false) {
     const spot = db.prepare('SELECT script,version FROM spots WHERE station=? AND id=?').get(req.station.id,req.spot.id);
@@ -254,6 +257,8 @@ export function stationAudio(app,db,renderVoice) {
     const claim = token();
     try {
       if (!renderVoice) fail(503,'AI voice is unavailable. Record or upload a take.');
+      const read=req.body?.read || 'natural';
+      if (!stockReads.includes(read) || !Object.hasOwn(reads,read)) fail(400,'Choose an available studio voice.');
       const spot = transaction(db,() => {
         const saved = current(req,req.body,true);
         const now = Date.now();
@@ -263,7 +268,7 @@ export function stationAudio(app,db,renderVoice) {
         return saved;
       });
       let bytes;
-      try { bytes = await renderVoice(spot.script); }
+      try { bytes = await renderVoice(spot.script,read); }
       catch { fail(502,'The voice provider could not finish this take. Try again or upload a recording.'); }
       if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length>limit) fail(502,'The recording was empty or too large.');
       transaction(db,() => {
