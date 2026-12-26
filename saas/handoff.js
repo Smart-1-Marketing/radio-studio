@@ -1,3 +1,4 @@
+import { slug, approvalReceipt } from './approval-export.js';
 import { zipSync, strToU8 } from 'fflate';
 import QRCode from 'qrcode';
 import { rateLimit } from 'express-rate-limit';
@@ -29,7 +30,6 @@ export function initHandoff(db) {
 
 const txt = ms => new Date(ms).toUTCString();
 const local = ms=>`<time data-local datetime="${new Date(ms).toISOString()}">${txt(ms)}</time>`;
-const slug = s => String(s).normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-zA-Z0-9]+/g,'-').slice(0,65).replace(/^-|-$/g,'') || 'commercial';
 export function baseName(row) {
   return slug(row.title)+'-V'+row.edition+'-'+row.target+'s-'+row.id.slice(0,8);
 }
@@ -47,10 +47,7 @@ export function registerExports(app,db) {
     if (!row) return res.status(409).send(page('Delivery unavailable','<p>Reopen the approved version to download its files.</p>',req.station));
     const name = baseName(row);
     const file = name+(row.mime==='audio/wav'?'.wav':'.mp3');
-    const receipt = [row.title.replace(/[\r\n\u2028\u2029]+/g,' '),'Version '+row.edition,'Target length · '+row.target+' seconds',
-      'Approved recording · '+file,'Approved via a shared review link',
-      row.decided?'Decision recorded · '+txt(row.decided):'Decision date unavailable',
-      row.reviewer?'Reviewer name as entered · '+row.reviewer.replace(/[\u2028\u2029]+/g,' '):'No reviewer name supplied'].join('\r\n');
+    const receipt = approvalReceipt(row,file);
     const zip = zipSync({[file]:row.audio,'Script.txt':strToU8(row.script),'Approval.txt':strToU8(receipt)},{level:0});
     res.attachment(name+'.zip').type('application/zip').send(Buffer.from(zip));
   });
@@ -77,7 +74,7 @@ export function shareDraft(url,title,mode,contact='') {
 // Notes belong to the reviewed take. Never put them into a new script or an
 // outgoing review. A revision can refer back to its source while it is edited.
 export function previousFeedback(db,spot) {
-  const source = db.prepare(`SELECT s.id,COALESCE(sv.edition,1) edition,t.note
+  const source = db.prepare(`SELECT s.id,COALESCE(sv.edition,1) edition,t.note,t.id AS take
     FROM spot_versions v JOIN spots s ON s.id=v.source
     LEFT JOIN spot_versions sv ON sv.spot=s.id
     JOIN takes t ON t.spot=s.id AND t.version=s.version
@@ -86,7 +83,10 @@ export function previousFeedback(db,spot) {
   if (!source) return '';
   return `<details class="revision-feedback" open>
     <summary>${icon('message',17)} Client feedback on version ${source.edition}</summary>
-    <p class="copy">${esc(source.note)}</p><a href="/spots/${source.id}#client-review">Open previous review</a>
+    <p class="copy">${esc(source.note)}</p>
+    <audio controls preload="${/\[\d{1,2}:[0-5]\d\]/.test(source.note)?'metadata':'none'}" aria-label="Listen to version ${source.edition}" src="/spots/${source.id}/audio?take=${encodeURIComponent(source.take)}"></audio>
+    <small class="cue-status" role="status"></small>
+    <a href="/spots/${source.id}#client-review">Open previous review</a>
     </details>`;
 }
 
@@ -101,6 +101,7 @@ export function handoffPanel(db,spot,take,origin,current,expired) {
   const approved = decision==='approved';
   const title = approved?'Approved for download':decision==='changes'?'Changes requested':active || take.boards?.length?'Awaiting client review':'Ready for client review';
   const note = decision==='changes' ? `<blockquote class="copy">${esc(take.note)}</blockquote>
+    <small class="cue-status" role="status"></small>
     <small>Start a new version to keep the feedback and recording together.</small>
     ${expired?'':`<form method="post" action="${path}/versions">${versionFields(spot)}
       <button class="button light">Revise with feedback ${icon('arrow',17)}</button></form>`}`:'';
@@ -110,7 +111,7 @@ export function handoffPanel(db,spot,take,origin,current,expired) {
     ${note}
     ${take.boards?.length?`<p class="notice">Included in ${take.boards.length} shared ${take.boards.length===1?'collection':'collections'}.
       <a href="/approvals?client=${spot.client}&amp;board=${take.boards[0].id}">Manage collection links</a>
-      <small>Individual and collection links close separately.${decision==='changes'?' Restarting review removes this recording from those collections.':''}</small></p>`:''}
+      <small>Individual and collection links close separately.</small></p>`:''}
     ${approved?`<a class="button light" href="${path}/package?take=${encodeURIComponent(take.id)}" download>${icon('download')} Download delivery ZIP</a>
       <small>Original audio, script and approval record</small>`:''}
     ${active?`<label>Private link · expires ${local(take.expires)}
@@ -121,11 +122,16 @@ export function handoffPanel(db,spot,take,origin,current,expired) {
       <p id="copy-status" role="status"></p>
       ${qrLink(url,'Review link')}
       <form method="post" action="${path}/revoke">${current}<input type="hidden" name="review" value="${esc(take.review)}"><button class="link">Close review link</button></form>`:
-      expired?'':`<p>${approved?'Give the client a fresh download link. The approval stays with this take.':
-        decision?'Send the current take for another review. A new review replaces the change request.':
+      expired?'':decision==='changes'?`<details class="restart-review">
+        <summary>Review the same recording again</summary>
+        <p>Restarting clears this feedback and removes this recording from shared collections. Revise instead to keep the original request.</p>
+        <form method="post" action="${path}/share">${current}
+          <button class="quiet">Restart review</button>
+        </form>
+      </details>`:`<p>${approved?'Give the client a fresh download link. The approval stays with this take.':
         'Anyone with the private link can listen, request changes or approve and download this take. The link lasts seven days.'}</p>
         <form method="post" action="${path}/share">${current}
-          <button class="button light">${icon('send',17)} ${approved?'Create download link':decision?'Restart review':'Create review link'}</button>
+          <button class="button light">${icon('send',17)} ${approved?'Create download link':'Create review link'}</button>
         </form>`}
   </section>`;
 }

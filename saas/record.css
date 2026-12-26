@@ -113,3 +113,13 @@
 .compare-takes li > div small { margin:0; font-weight:650; }
 .compare-takes li > a { font-weight:700; }
 .compare-takes audio { display:block; width:100%; min-width:0; margin:.55rem 0 0; }
+#upload { padding:1rem; border-radius:.85rem; background:#f2f5f6; }
+#upload label { margin:0; }
+#upload input[type=file] { display:block; text-overflow:ellipsis; }
+#upload input::file-selector-button { border:0; background:#e9eff3; border-radius:.4rem; color:var(--ink); font:inherit; font-weight:700; margin-right:.65rem; padding:.4rem .65rem; cursor:pointer; }
+#upload small { display:block; margin-bottom:.85rem; line-height:1.55; }
+@media(max-width:560px) {
+  #upload { padding:.75rem; }
+  #upload input[type=file] { padding:.4rem; font-size:.85rem; }
+  #upload button { width:100%; }
+}

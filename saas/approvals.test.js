@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { unzipSync, strFromU8 } from 'fflate';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -283,4 +284,107 @@ test('an expired trial blocks new boards but still lets the studio close existin
   assert.equal((await post(bundle.revoke,{},east.cookie)).status,303);
   assert.equal((await get(bundle.path)).status,404);
   assert.equal((await get(bundle.item(coffee)+'/audio')).status,404);
+});
+
+async function readZip(response) {
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('cache-control'),'no-store');
+  assert.match(response.headers.get('content-disposition'),/^attachment; filename="approved-[a-z]+\.zip"$/);
+  assert.match(response.headers.get('content-type'),/^application\/zip/);
+  return unzipSync(new Uint8Array(await response.arrayBuffer()));
+}
+
+test('collection ZIP downloads approved audio only, keeps same-name files distinct and omits private records',async t=>{
+  const {db,east,west,client,other,foreign,record,board,get,post}=await workspace(t);
+  const title='../../Café & Co.\\Launch';
+  const first=record(client,title);
+  const edit=record(client,'Earlier idea');
+  const second=record(client,title,{review:token()});
+  const pending=record(client,'Next draft');
+  record(client,'Unselected',{decision:'approved'});
+  record(other,'Another customer',{decision:'approved'});
+  record(foreign,'Another studio',{decision:'approved'});
+  const wav=Buffer.alloc(160001,0xba);
+  const mp3=Buffer.alloc(90000,0x3c);
+  db.prepare('UPDATE takes SET audio=?,mime=? WHERE id=?').run(wav,'audio/wav',first.id);
+  db.prepare('UPDATE takes SET audio=? WHERE id=?').run(mp3,second.id);
+  const bundle=await board(client,first,edit,second,pending);
+  const publicPath=bundle.path+'/approved.zip';
+  const teamPath='/approvals/'+bundle.id+'/approved.zip';
+  assert.equal((await get(publicPath)).status,403);
+  assert.equal((await get(teamPath,east.cookie)).status,403);
+  assert.doesNotMatch(await (await get(bundle.path)).text(),/approved\.zip/);
+  assert.doesNotMatch(await (await get(bundle.location,east.cookie)).text(),/approved\.zip/);
+  assert.equal((await post(bundle.item(first),approved)).status,303);
+  assert.equal((await post(bundle.item(edit),changes)).status,303);
+  assert.equal((await post('/review/'+second.review,{decision:'approved',reviewer:'Sam'})).status,303);
+  const html=await (await get(bundle.path)).text();
+  assert.ok(html.includes('href="'+publicPath+'"'));
+  assert.ok(!html.includes(teamPath));
+  assert.ok(html.includes('href="'+bundle.item(first)+'/download"'));
+  const preview=await (await get(bundle.location,east.cookie)).text();
+  assert.ok(preview.includes('href="'+teamPath+'"'));
+  assert.match(preview,/2 of 4 approved/);
+  const one='01-Cafe-Co-Launch-V1-30s', two='03-Cafe-Co-Launch-V1-30s';
+  const guest=await get(publicPath+'?include=script&producer=1',east.cookie);
+  assert.match(guest.headers.get('x-robots-tag'),/noindex/);
+  const audio=await readZip(guest);
+  assert.deepEqual(Object.keys(audio),[one+'.wav',two+'.mp3']);
+  assert.deepEqual(Buffer.from(audio[one+'.wav']),wav);
+  assert.deepEqual(Buffer.from(audio[two+'.mp3']),mp3);
+  assert.equal((await get(teamPath)).headers.get('location'),'/login');
+  assert.equal((await get(teamPath,west.cookie)).status,404);
+  const team=await readZip(await get(teamPath,east.cookie));
+  assert.equal(Object.keys(team).length,6);
+  for (const [name,ext,reviewer] of [[one,'.wav','Jamie'],[two,'.mp3','Sam']]) {
+    const basename=name+ext;
+    assert.deepEqual(team[name+'/'+basename],audio[basename]);
+    assert.equal(strFromU8(team[name+'/Script.txt']),'Visit us for '+title+'.');
+    const receipt=strFromU8(team[name+'/Approval.txt']);
+    assert.ok(receipt.includes('Approved recording · '+basename));
+    assert.ok(receipt.includes('Reviewer name as entered · '+reviewer));
+    assert.doesNotMatch(receipt,/Private pitch|Confidential strategy|@example\.test|\/review\/|\/listen\/|[0-9a-f]{64}/);
+  }
+});
+
+test('approved ZIPs close with their own link, validate each version and keep approved deliveries during a trial pause',async t=>{
+  const {db,east,client,other,record,board,get,post}=await workspace(t);
+  const aa=record(client,'First',{decision:'approved'});
+  const bb=record(client,'Second',{decision:'approved'});
+  const dual=await board(client,aa,bb),otherLink=await board(client,aa);
+  const team='/approvals/'+dual.id+'/approved.zip',guest=dual.path+'/approved.zip';
+  db.prepare('INSERT INTO trial_periods(station,ends) VALUES (?,?)').run(east.id,Date.now());
+  assert.equal(Object.keys(await readZip(await get(guest))).length,2);
+  assert.equal(Object.keys(await readZip(await get(team,east.cookie))).length,6);
+  db.prepare('UPDATE spots SET client=? WHERE id=?').run(other,bb.spot);
+  assert.equal(Object.keys(await readZip(await get(guest))).length,1);
+  assert.equal(Object.keys(await readZip(await get(team,east.cookie))).length,3);
+  assert.equal((await post(dual.revoke,{},east.cookie)).status,303);
+  assert.equal((await get(guest)).status,404);
+  assert.equal((await get(team,east.cookie)).status,404);
+  const otherGuest=otherLink.path+'/approved.zip',otherTeam='/approvals/'+otherLink.id+'/approved.zip';
+  assert.equal(Object.keys(await readZip(await get(otherGuest))).length,1);
+  db.prepare('UPDATE takes SET version=2 WHERE id=?').run(aa.id);
+  assert.equal((await get(otherGuest)).status,404);
+  assert.equal((await get(otherTeam,east.cookie)).status,404);
+  db.prepare('UPDATE takes SET version=1 WHERE id=?').run(aa.id);
+  db.prepare('UPDATE approval_boards SET expires=? WHERE id=?').run(Date.now(),otherLink.id);
+  assert.equal((await get(otherGuest)).status,404);
+  assert.equal((await get(otherTeam,east.cookie)).status,404);
+});
+
+test('all ten approved takes can share a ZIP and download throttling leaves other links and single audio accessible',async t=>{
+  const {east,client,record,board,get}=await workspace(t);
+  const ten=Array.from({length:10},()=>record(client,'📻',{decision:'approved'}));
+  const bundle=await board(client,...ten),solo=await board(client,ten[1]);
+  const url=bundle.path+'/approved.zip';
+  for (let i=0;i<12;i++) {
+    const records=await readZip(await get(url));
+    assert.equal(Object.keys(records).length,10);
+    assert.ok(Object.keys(records).every(name=>/^\d\d-commercial-V1-30s\.mp3$/.test(name)));
+  }
+  assert.equal((await get(url)).status,429);
+  assert.equal(Object.keys(await readZip(await get(solo.path+'/approved.zip'))).length,1);
+  assert.equal(Object.keys(await readZip(await get('/approvals/'+bundle.id+'/approved.zip',east.cookie))).length,30);
+  assert.equal((await get(bundle.item(ten[0])+'/download')).status,200);
 });

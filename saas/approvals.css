@@ -110,3 +110,10 @@
   .ap-guest .ap-download { width:100%; justify-content:center; }
   .ap-guest .ap-item { gap:.5rem; }
 }
+.ap-delivery { background:#e9faf4; border-radius:.8rem; margin:1.25rem 0; padding:1rem; }
+.ap-delivery small { display:block; margin:.25rem 0 0; color:var(--muted); }
+.ap-zip { font-size:.9rem; text-align:center; min-height:44px; }
+.ap-guest .ap-intro .ap-zip { flex:none; background:var(--station-accent,var(--mint)); color:var(--ink); }
+@media(max-width:570px) {
+  .ap-zip { width:100%; }
+}

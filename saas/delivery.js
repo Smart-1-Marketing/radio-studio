@@ -85,7 +85,7 @@ export function recorder(spot,path,current,canRender,take,snap=false,consent='')
       </div>
       <p id="audio-advice"></p>
       <audio controls preload="metadata" aria-label="Unsaved take"></audio>
-      ${snap ? consent : `<details id="audio-edit">
+      <details id="audio-edit">
         <summary>Trim &amp; adjust level</summary>
         <fieldset>
           <div class="audio-cuts">
@@ -99,29 +99,33 @@ export function recorder(spot,path,current,canRender,take,snap=false,consent='')
             <button type="button" id="reset-trim">Reset edits</button>
           </div>
           <label class="audio-check"><input type="checkbox" id="match-peak"> Adjust peak toward −3 dBFS</label>
-          <small>Up to 12 dB of boost. Preview, download and save use these edits. Reset restores the original. Editing an imported file removes extra WAV metadata.</small>
+          <small>Up to 12 dB of boost. Preview, download and ${snap?'send':'save'} use these edits. Reset restores the original.${snap?'':' Editing a WAV removes extra metadata.'}</small>
         </fieldset>
-      </details>`}
+      </details>
+      ${snap ? consent : ''}
       <div class="take-actions">
         <button type="button" id="save-take" data-replace="${take?1:0}">${save}</button>
         <button type="button" id="discard-take">Discard take</button>
         <a id="download-take" download="${filename}">Download WAV</a>
       </div>
     </div>
-    ${snap ? `<form id="upload" method="post" action="${action}" hidden>${current}</form>` :
-    `<details id="record-options"><summary>More options · ${!take && spot.parentAudio?'Edit previous WAV or upload':'Upload WAV'}${canRender?' or use AI voice':''}</summary>
-      ${!take && spot.parentAudio ? `<div class="parent-audio">
+    <details id="record-options"><summary>${snap?'Import my recording':`More options · ${!take && spot.parentAudio?'Edit previous WAV or import audio':'Import audio'}${canRender?' or use AI voice':''}`}</summary>
+      ${!snap && !take && spot.parentAudio ? `<div class="parent-audio">
         <button type="button" id="load-audio" disabled data-source="/spots/${spot.parentAudio.id}/audio?take=${encodeURIComponent(spot.parentAudio.take)}">Edit previous WAV</button>
         <small>Start with the previous version’s recording. Its audio and approvals stay intact.</small>
       </div>`:''}
-      ${canRender ? `<form method="post" action="${path}/render">${current}
+      ${!snap && canRender ? `<form method="post" action="${path}/render">${current}
         <button>${take?'Replace with AI voice':'Create AI voiceover'}</button>
         <small>Uses one AI voice attempt.</small></form>` : ''}
       <form id="upload" method="post" action="${action}">${current}
-        <label>Upload a PCM WAV (up to 12 MiB)<input type="file" accept=".wav,audio/wav" required></label>
-        <button disabled>Preview WAV</button>
+        <label>Choose ${snap?'your own voice memo':'a recording'}
+          <input type="file" accept=".wav,audio/wav,.mp3,audio/mpeg,.m4a,audio/mp4,audio/x-m4a" aria-describedby="import-limits" required>
+        </label>
+        <small id="import-limits">MP3, M4A or PCM WAV · Up to 12 MiB${snap?' and 90 seconds.':' · 90 seconds for MP3 or M4A.'}
+          Preview on this device before ${snap?'sending your voice for this spot only':'saving'}. M4A support varies by browser.</small>
+        <button disabled>Preview recording</button>
       </form>
-    </details>`}
+    </details>
   </fieldset><script type="module" src="/record.js"></script>`;
 }
 

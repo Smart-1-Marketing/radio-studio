@@ -1,4 +1,4 @@
-import { readPCM, micPCM, analyze, selectionPeak, gainToTarget, cutWav, timing, slotProgress } from './audio-tools.js';
+import { readPCM, importVoice, micPCM, analyze, selectionPeak, gainToTarget, cutWav, timing, slotProgress } from './audio-tools.js';
 
 (() => {
   const controls = document.querySelector('#record-actions');
@@ -41,7 +41,7 @@ import { readPCM, micPCM, analyze, selectionPeak, gainToTarget, cutWav, timing, 
     controls.classList.toggle('on-air', Boolean(capture?.ready));
     level.hidden = live.hidden = !capture?.ready;
     label.textContent=capture?.ready?'Recording':capture?.counting?'Get ready':capture?'Mic setup':
-      take?'Local preview':reading?'Reading WAV':'Ready to record';
+      take?'Local preview':reading?'Reading recording':'Ready to record';
     if (!snap) {
       countIn.parentElement.hidden=busy;
       cue.hidden=!capture?.counting;
@@ -88,11 +88,17 @@ import { readPCM, micPCM, analyze, selectionPeak, gainToTarget, cutWav, timing, 
   discard.onclick = () => {
     clearTake();
     clock(0);
+    form.querySelector('input[type=file]').value='';
     if (snap) prompter.open = true;
     if (consent) consent.checked = false;
     message.textContent = 'Take discarded. Ready to record again.';
     updateControls();
     record.focus();
+  };
+
+  if (consent) consent.onchange=()=>{
+    if (consent.checked && take) message.textContent='Ready to send your recording for this commercial.';
+    else if (take) message.textContent='Check the consent box before sending your recording.';
   };
 
   async function save(blob) {
@@ -217,7 +223,7 @@ import { readPCM, micPCM, analyze, selectionPeak, gainToTarget, cutWav, timing, 
       peak<.05?'Very quiet recording. Try moving closer to the microphone.':
       peak>=.999?'Possible clipping in the original. Listen for distortion or try recording a little farther from the mic.':'';
     advice.hidden=!advice.textContent;
-    if (!snap) {
+    if (edit) {
       controls.querySelector('#audio-in').textContent=format(start/rate);
       controls.querySelector('#audio-out').textContent=format(end/rate);
       from.setAttribute('aria-valuetext',format(start/rate));
@@ -242,6 +248,7 @@ import { readPCM, micPCM, analyze, selectionPeak, gainToTarget, cutWav, timing, 
     paint();
   }
   function loadClip(source,file=null) {
+    if (consent) consent.checked=false;
     clip={source,file,info:analyze(source),start:0,end:source.frames,gain:1};
     if (edit) {
       edit.open=false;
@@ -297,29 +304,30 @@ import { readPCM, micPCM, analyze, selectionPeak, gainToTarget, cutWav, timing, 
       cut(0,clip.source.frames);
     };
   }
-  async function previewWav(file) {
-    if (snap || saving || capture || reading || take || controls.disabled) return;
-    if (file?.size>12*1024*1024) {
-      message.textContent='Choose a WAV file of 12 MiB or less.';
-      return;
-    }
+  async function previewFile(file) {
+    if (saving || capture || reading || take || controls.disabled || (!file && !previous)) return;
     reading=true;
     updateControls();
+    message.textContent='Preparing a local preview…';
     try {
-      const input=file || await fetch(previous.dataset.source,{redirect:'error'});
-      if (!file && !input.ok) throw new Error('Previous take unavailable.');
-      const bytes=await input.arrayBuffer();
-      const pcm=readPCM(bytes);
-      message.textContent=file?'Preview this WAV. It stays on this device until you save.':
-        'Editing a copy. The original recording stays with the previous version.';
-      loadClip(pcm,new Blob([bytes],{type:'audio/wav'}));
-      if (!file) {
+      if (file) {
+        const {source,wav}=await importVoice(file,snap);
+        message.textContent=snap?'Listen before sending. Your recording is still on this device.':
+          'Preview this WAV. It stays on this device until you save.';
+        loadClip(source,wav);
+      } else {
+        const input=await fetch(previous.dataset.source,{redirect:'error'});
+        if (!input.ok) throw new Error();
+        const bytes=await input.arrayBuffer();
+        message.textContent='Editing a copy. The original recording stays with the previous version.';
+        loadClip(readPCM(bytes),new Blob([bytes],{type:'audio/wav'}));
         edit.open=true;
         saveButton.textContent='Save as a new take';
       }
-    } catch {
-      message.textContent=file?'Please choose an uncompressed mono or stereo PCM WAV file.':
+    } catch (error) {
+      message.textContent=file?(error.message || 'Choose another voice recording.'):
         'Couldn’t load the previous recording. Reopen the spot and try again.';
+      message.focus();
     } finally {
       reading=false;
       updateControls();
@@ -327,11 +335,10 @@ import { readPCM, micPCM, analyze, selectionPeak, gainToTarget, cutWav, timing, 
   }
   form.onsubmit=event=>{
     event.preventDefault();
-    if (snap) return;
     const file=form.querySelector('input[type=file]').files[0];
-    if (file) previewWav(file);
+    if (file) previewFile(file);
   };
-  if (previous) previous.onclick=()=>previewWav();
+  if (previous) previous.onclick=()=>previewFile();
   // Some touch browsers can finish an interrupted drag without a change event.
   function flushCut() { if (renderTimer) renderCut(); }
   download.addEventListener('click',flushCut);
@@ -467,8 +474,7 @@ import { readPCM, micPCM, analyze, selectionPeak, gainToTarget, cutWav, timing, 
   }
   function unavailable(session) {
     if (capture!==session) return;
-    finish(session,snap ? 'Microphone unavailable. Allow microphone access in this browser and try again.'
-      : 'Microphone unavailable. Allow microphone access or upload a WAV.');
+    finish(session,'Microphone unavailable. Allow microphone access or import your recording below.');
     if (options) options.open = true;
   }
   function countDown(session,seconds) {

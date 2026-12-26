@@ -115,7 +115,7 @@ export function editor(station,spot,{options,canWrite,clients,audio,revisions,fi
   const path = '/spots/'+spot.id;
   const done = feedback?.decision==='approved';
   const changes = feedback?.decision==='changes';
-  const state = done?'Approved':changes?'Changes requested':feedback?.expires>Date.now()?'In review':
+  const state = done?'Approved':changes?'Changes requested':(feedback?.expires>Date.now() || feedback?.boards?.length)?'In review':
     recorded?'Recorded':spot.script?'Script ready':'Draft';
   const stage = (title,n,ready,anchor)=>`<${anchor?'a href="#'+anchor+'"':'span'} class="step${ready?' complete':''}"><i>${ready?icon('tick',14):n}</i>${title}</${anchor?'a':'span'}>`;
   const badge = `<p class="production-line">${client?`<a href="/clients/${client.id}">${esc(client.name)}</a>`:'Spec spot'} · Version ${edition} · ${spot.target} seconds</p>`;
