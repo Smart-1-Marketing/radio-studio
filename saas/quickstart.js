@@ -45,11 +45,19 @@ function researchDialog(web) {
   return `<dialog id="research-dialog" aria-labelledby="research-title">
     <div class="start-title"><h2 id="research-title">Find business facts</h2>
       <button type="button" class="link" id="research-cancel">Close</button></div>
-    ${web?`<div class="research-method">
-      <button type="button" aria-pressed="true" id="research-choose-web">${icon('search')} Web search</button>
+    <div class="research-method" role="group" aria-label="Find facts using">
+      <button type="button" aria-pressed="true" id="research-choose-site">Website</button>
       <button type="button" aria-pressed="false" id="research-choose-paste">${icon('copy')} Paste text</button>
+      ${web?`<button type="button" aria-pressed="false" id="research-choose-web">${icon('search')} AI search</button>`:''}
     </div>
-    <form id="research-web" autocomplete="off">
+    <form id="research-site" autocomplete="off">
+      <label>Business website
+        <input id="research-domain" type="text" inputmode="url" autocapitalize="none" spellcheck="false" maxlength="2048" placeholder="junipercoffee.com" required>
+      </label>
+      <small>Only the domain is sent to fetch the public HTTPS homepage. No AI credits used.</small>
+      <button id="research-import">${icon('search')} Find facts</button>
+    </form>
+    ${web?`<form id="research-web" autocomplete="off" hidden>
       <label>Website or business name and city
         <input id="research-query" type="text" maxlength="240" placeholder="Juniper Coffee, Portland, OR" required>
       </label>
@@ -57,7 +65,7 @@ function researchDialog(web) {
       <button id="research-go">${icon('search')} Search the web</button>
       <small>Uses one AI script batch per attempt, even if no facts are found. <a href="/usage" target="_blank" rel="noopener">Check usage</a></small>
     </form>`:''}
-    <div id="research-paste"${web?' hidden':''}>
+    <div id="research-paste" hidden>
       <p>Paste text from a business website, brochure or client email to pull out useful details.</p>
       <label>Business information
         <textarea id="research-source" rows="4" maxlength="12000" placeholder="We roast coffee daily at our waterfront café. Open at six every morning. Call 555-0100."></textarea>
@@ -66,6 +74,7 @@ function researchDialog(web) {
       <small>Processed on this device. No AI credits used.</small>
     </div>
     <p id="research-status" role="status"></p>
+    <a id="research-homepage" target="_blank" rel="noopener noreferrer" hidden></a>
     <fieldset id="research-results" hidden>
       <legend>Choose what to add to your brief</legend>
       <small>Confirm each fact with the business before recording. Your existing words stay in place.</small>

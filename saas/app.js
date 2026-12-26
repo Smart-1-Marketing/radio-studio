@@ -1,3 +1,4 @@
+import { registerHomepage } from './homepage.js';
 import { initBranding, registerBranding } from './branding.js';
 import { registerApprovals } from './approvals.js';
 import express from 'express';
@@ -54,7 +55,7 @@ async function hashPassword(password) {
   return {salt,verifier:(await derive(password,salt,64)).toString('hex')};
 }
 
-export function createApp({ db, origin, writeScripts, researchBusiness, renderVoice, sendReset, sendTrial, trialFetch, billing=null, edisonFetch }) {
+export function createApp({ db, origin, writeScripts, researchBusiness, readHomepage, renderVoice, sendReset, sendTrial, trialFetch, billing=null, edisonFetch }) {
   initTeam(db);
   initBilling(db);
   initSuite(db);
@@ -216,6 +217,7 @@ export function createApp({ db, origin, writeScripts, researchBusiness, renderVo
   registerBranding(app,db);
   registerApprovals(app,db,origin);
   registerClientRoutes(app, db);
+  registerHomepage(app,{db,readHomepage,sessionStation});
   registerResearch(app,{db,researchBusiness});
   registerQuickstart(app,{db,researchBusiness});
   registerLibrary(app, db);

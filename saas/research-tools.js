@@ -3,9 +3,9 @@
 export function factKind(text) {
   if (/\b(?:terms apply|restrictions|exclusions|only valid|valid only|limit(?:ed to)?|one per|expires?|subject to|while supplies last|conditions apply|minimum|must be|cannot be combined|no purchase)\b/i.test(text)) return 'Terms';
   if (/\b(?:call|text us|email|visit us|phone|contact|book online|order online|reservations?)\b|\d{3}[ .-]\d{4}|https?:\/\/|www\.|\S+@\S+/i.test(text)) return 'Contact';
+  if (/\b(?:save|deal|discount|special|free|sale|buy|off)\b|[%$]/i.test(text)) return 'Promotion';
   if (/\b(?:open|closed|hours|weekends?|weekdays?|monday|tuesday|wednesday|thursday|friday|saturday|sunday|daily)\b|\b\d{1,2}:\d\d\b/i.test(text)) return 'Hours';
   if (/\b(?:located|location|serving|neighborhood|downtown|based in|street|avenue|road|boulevard)\b/i.test(text)) return 'Location';
-  if (/\b(?:save|deal|discount|special|free|sale|buy|off)\b|[%$]/i.test(text)) return 'Promotion';
   if (/\b(?:specialize|offer|offers|provide|services?|repairs?|deliver|roast|make|bake|sell|build|design|products?)\b/i.test(text)) return 'What they offer';
   return 'Business fact';
 }
@@ -110,7 +110,12 @@ export function setupResearch({company,notes,offer,apply}) {
   if (!dialog?.showModal) return;
   const open=byId('open');
   const web=byId('web');
+  const site=byId('site');
+  const domain=byId('domain');
+  const homepage=byId('homepage');
   const paste=byId('paste');
+  const modes=[site,paste,web].filter(Boolean);
+  const toggle=panel=>byId('choose-'+panel.id.replace('research-',''));
   const useNotes=byId('notes');
   const source=byId('source');
   const query=byId('query');
@@ -121,7 +126,8 @@ export function setupResearch({company,notes,offer,apply}) {
   const actions=byId('actions');
   const count=byId('count');
   const add=byId('apply');
-  let choices=[],facts=[],searched=false,pending=null;
+  let choices=[],active,pending;
+  const saved=new Map();
   function review() {
     const texts=choices.filter(row=>row.input.checked).sort((a,b)=>a.index-b.index).map(row=>row.text);
     const value=appendFacts(offer.value,texts);
@@ -130,8 +136,17 @@ export function setupResearch({company,notes,offer,apply}) {
     add.disabled=!texts.length || tooLong;
     return value;
   }
-  function show(rows,message='',keep=false) {
+  function show(rows,message='',keep=false,url='') {
     const previous=new Set(keep?choices.filter(row=>row.input.checked).map(row=>row.text):[]);
+    homepage.hidden=!url;
+    if (url) {
+      homepage.href=url;
+      homepage.textContent='Source · '+new URL(url).hostname+' ↗';
+    } else {
+      homepage.removeAttribute('href');
+      homepage.textContent='';
+    }
+    saved.set(active,{rows,message,url});
     choices=[];
     list.replaceChildren();
     const first=fact=>fact.suggested || factKind(fact.text)==='Terms';
@@ -179,57 +194,72 @@ export function setupResearch({company,notes,offer,apply}) {
     results.hidden=actions.hidden=!choices.length;
     review();
   }
-  function extract(keep=false) {
-    const {rows,skipped}=extractFacts(source.value,company()+' '+offer.value);
-    show(rows,!source.value.trim()?'':skipped?'Some lines were too long or beyond 80 details. Paste a shorter excerpt and check all terms.':
-      !rows.length?'Try pasting a few shorter sentences.':rows.some(row=>row.suggested)?
-        'Suggested details reflect common topics and your brief. Check dates and restrictions before adding them.':'',keep);
+  function extract(text,keep=false,url='') {
+    const {rows,skipped}=extractFacts(text,company()+' '+offer.value);
+    show(rows,!text.trim()&&!url?'':skipped || text.length>=12000?'Some details may be missing. Paste a shorter excerpt and check all terms.':
+      !rows.length?(url?'No readable details found. Try Paste text.':'Try pasting a few shorter sentences.'):rows.some(row=>row.suggested)?
+        'Suggested details reflect common topics and your brief. Check dates and restrictions before adding them.':'',keep,url);
   }
-  function method(search) {
-    paste.hidden=search;
-    if (web) {
-      web.hidden=!search;
-      byId('choose-web').setAttribute('aria-pressed',String(search));
-      byId('choose-paste').setAttribute('aria-pressed',String(!search));
+  function busy(searching) {
+    domain.readOnly=byId('import').disabled=searching;
+    if (web) query.readOnly=go.disabled=searching;
+    for (const panel of modes) {
+      panel.setAttribute('aria-busy',String(searching && panel===active));
+      toggle(panel).disabled=searching && active===web;
     }
-    if (search) {
-      show(facts,searched&&!facts.length?'No cited facts found. Add a city or paste text instead.':'');
-      query.focus();
-    } else {
-      extract();
-      source.focus();
+  }
+  function stop() {
+    pending?.abort();
+    pending=null;
+    busy(false);
+  }
+  function method(panel) {
+    if (active!==panel) {
+      if (pending) {
+        stop();
+        saved.delete(active);
+      }
+      const old=saved.get(active);
+      if (old) old.choices=choices;
+      active=panel;
+      for (const option of modes) {
+        option.hidden=option!==panel;
+        toggle(option).setAttribute('aria-pressed',String(option===panel));
+      }
+      const last=saved.get(panel);
+      choices=last?.choices || [];
+      if (panel===paste) extract(source.value,true);
+      else show(last?.rows || [],last?.message,true,last?.url);
     }
+    panel.querySelector('input,textarea').focus();
   }
   open.hidden=false;
   open.onclick=()=>{
-    useNotes.hidden=!notes();
+    source.value=notes() || '';
+    useNotes.hidden=true;
     if (web) query.value=company();
     dialog.showModal();
-    method(Boolean(web));
+    method(source.value.trim()?paste:site);
     dialog.scrollTop=0;
   };
   byId('cancel').onclick=()=>dialog.close();
   dialog.onclose=()=>{
-    pending?.abort();
-    pending=null;
-    facts=[];
-    searched=false;
-    if (web) {
-      query.value='';
-      busy(false);
-    }
-    source.value='';
+    stop();
+    if (web) query.value='';
+    source.value=domain.value='';
     show([]);
+    saved.clear();
+    active=null;
   };
   useNotes.onclick=()=>{
     source.value=notes();
     useNotes.hidden=true;
-    extract();
+    extract(source.value);
     source.focus();
   };
   source.oninput=()=>{
     useNotes.hidden=Boolean(source.value.trim()) || !notes();
-    extract(true);
+    extract(source.value,true);
   };
   list.onchange=review;
   add.onclick=()=>{
@@ -238,40 +268,60 @@ export function setupResearch({company,notes,offer,apply}) {
     dialog.close();
     apply(value);
   };
-  if (!web) return;
-  function busy(searching) {
-    query.readOnly=searching;
-    byId('choose-paste').disabled=go.disabled=searching;
-    web.setAttribute('aria-busy',String(searching));
-  }
-  byId('choose-web').onclick=()=>method(true);
-  byId('choose-paste').onclick=()=>method(false);
-  query.oninput=()=>{ facts=[]; searched=false; show([]); };
-  web.onsubmit=async event=>{
+  for (const option of modes) toggle(option).onclick=()=>method(option);
+  domain.oninput=()=>show([]);
+  site.onsubmit=async event=>{
     event.preventDefault();
-    if (pending || !query.value.trim()) return;
+    if (pending) return;
+    let website;
+    try {
+      const value=domain.value.trim();
+      const url=new URL(/^https?:\/\//i.test(value)?value:'https://'+value);
+      if (!url.hostname.includes('.') || url.username || url.password || url.port || value.includes('\\')) throw new Error();
+      website=url.hostname;
+    } catch {
+      show([],'Enter a public business website like junipercoffee.com.');
+      domain.focus();
+      return;
+    }
+    domain.value=website;
+    await request('/research/site',{website},'Reading the public homepage…',data=>{
+      const url=new URL(data.url);
+      if (url.protocol!=='https:' || url.username || url.password || typeof data.text!=='string') throw new Error();
+      extract(data.text,false,url.href);
+    });
+  };
+  if (web) {
+    query.oninput=()=>show([]);
+    web.onsubmit=async event=>{
+      event.preventDefault();
+      if (pending || !query.value.trim()) return;
+      const id=Array.from(crypto.getRandomValues(new Uint8Array(32)),byte=>byte.toString(16).padStart(2,'0')).join('');
+      await request('/research',{query:query.value,request_id:id},'Looking for facts with sources. Closing now still uses this attempt.',data=>{
+        show(data.facts,data.facts.length?'Check the linked sources for the right business and location.':
+          'No cited facts found. Add a city or paste text instead.');
+      });
+    };
+  }
+  async function request(path,fields,message,render) {
     const controller=new AbortController();
     pending=controller;
     busy(true);
-    show([],'Looking for facts with sources. Closing now still uses this attempt.');
+    show([],message);
     try {
-      const id=Array.from(crypto.getRandomValues(new Uint8Array(32)),byte=>byte.toString(16).padStart(2,'0')).join('');
-      const response=await fetch('/research',{method:'POST',redirect:'error',signal:controller.signal,
-        body:new URLSearchParams({query:query.value,request_id:id})});
+      const response=await fetch(path,{method:'POST',redirect:'error',signal:controller.signal,
+        body:new URLSearchParams(fields)});
       const data=await response.json();
       if (controller!==pending) return;
-      if (!response.ok) return show([],data.error || 'The search could not finish.');
-      facts=data.facts;
-      searched=true;
-      show(facts,facts.length?'Check the linked sources for the right business and location.':
-        'No cited facts found. Add a city or paste text instead.');
+      if (!response.ok) return show([],data.error || 'Could not find business facts. Try Paste text.');
+      render(data);
     } catch {
-      if (pending===controller) show([],'Search is unavailable. Check your connection and sign-in, or paste text instead.');
+      if (pending===controller) show([],'Check your connection and sign-in, or try Paste text.');
     } finally {
       if (pending===controller) {
         busy(false);
         pending=null;
       }
     }
-  };
+  }
 }

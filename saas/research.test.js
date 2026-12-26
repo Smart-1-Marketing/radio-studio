@@ -55,6 +55,12 @@ function answer(lines) {
     {type:'message',content:[{type:'output_text',text,annotations}]}]};
 }
 
+test('dated offers are identified as promotions while offer restrictions stay visible',()=>{
+  assert.equal(factKind('Bring a friend this Friday for 20% off breakfast.'),'Promotion');
+  assert.equal(factKind('Open Friday and Saturday.'),'Hours');
+  assert.equal(factKind('20% off this Friday while supplies last.'),'Terms');
+});
+
 test('local research selects whole original sentences and preserves existing copy and numbers',()=>{
   const detail='Fresh pies cost $3.95 per slice.';
   const contact='Call (555) 555-0199.';
