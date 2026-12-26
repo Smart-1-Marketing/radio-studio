@@ -193,3 +193,88 @@ test('selected duration, alternate opening and saved client defaults carry into 
   const own=load(await post({...form,request_id:token(),tone:'custom',script:'My finished read.'}));
   assert.equal(own.script,'My finished read.');
 });
+
+const repeatOffer='We sell local art. Save 15% on Friday. One per guest. Open daily at six.';
+function withFacts(fields={},details={}) {
+  const data={...campaign,offer:repeatOffer,request_id:token(),...fields};
+  data.keep_facts=JSON.stringify({client:data.client,name:campaign.advertiser,
+    facts:['We sell local art.','Open daily at six.'],website:'harborbooks.com',...details});
+  return data;
+}
+
+test('only chosen details persist with a client, separately from the current promotion and script',async t=>{
+  const {db,post,get,join}=await setup(t);
+  const data=withFacts({script:'My exact script. Save 15% on Friday.'});
+  const [first,retry]=await Promise.all([post(data),post(data)]);
+  assert.equal(first.status,303);
+  assert.equal(first.headers.get('location'),'/spots/1?saved=profile');
+  assert.equal(retry.headers.get('location'),first.headers.get('location'));
+  assert.match(await (await get(first.headers.get('location'))).text(),/selected details are ready/);
+  const spot=db.prepare('SELECT brief,script FROM spots WHERE id=1').get();
+  assert.equal(spot.script,data.script);
+  assert.ok(spot.brief.includes(repeatOffer));
+  assert.equal(db.prepare('SELECT count(*) n FROM spots').get().n,1);
+  const profile=db.prepare('SELECT * FROM client_profiles').get();
+  assert.equal(profile.brief_notes,'We sell local art.\nOpen daily at six.');
+  assert.equal(profile.revision,1);
+  assert.equal(db.prepare('SELECT website FROM client_sites').get().website,'harborbooks.com');
+  assert.match(await (await get('/start')).text(),/data-website="harborbooks.com"/);
+  assert.doesNotMatch(await (await get('/start')).text(),/15% on Friday|One per guest/);
+  assert.doesNotMatch(await (await get('/demo','')).text(),/keep_facts|harborbooks.com/);
+  const south=await join('South');
+  assert.doesNotMatch(await (await get('/start',south)).text(),/harborbooks.com|local art/);
+  assert.equal((await post(withFacts({client:'1'}),south)).status,404);
+  assert.equal((await post({...data,keep_facts:''})).status,409);
+});
+
+test('profile edits merge with current details and leave contact and brand preferences intact',async t=>{
+  const {db,post,get}=await setup(t);
+  db.exec(`INSERT INTO clients VALUES(1,1,'Harbor Books');
+    INSERT INTO client_profiles VALUES(1,1,'Robin','We sell local art!',5);
+    INSERT INTO client_brands(station,client,cta) VALUES(1,1,'Find us by the harbor.');`);
+  const fields=withFacts({client:'1'});
+  const res=await post(fields);
+  assert.equal(res.status,303);
+  const row=db.prepare('SELECT contact,brief_notes,revision FROM client_profiles WHERE client=1');
+  assert.deepEqual({...row.get()},{contact:'Robin',brief_notes:'We sell local art!\nOpen daily at six.',revision:6});
+  assert.equal(db.prepare('SELECT cta FROM client_brands').get().cta,'Find us by the harbor.');
+  assert.equal((await post({...fields,request_id:token()})).status,303);
+  assert.equal(row.get().revision,6);
+  const race=await post(withFacts({client:'1',offer:'A new service.'},{facts:['A new service.'],website:'other.com'}));
+  assert.match(await (await get(race.headers.get('location'))).text(),/profile changed/);
+  assert.equal(row.get().revision,6);
+  assert.equal(db.prepare('SELECT website FROM client_sites').get().website,'harborbooks.com');
+  db.prepare('UPDATE client_profiles SET brief_notes=?').run('A'.repeat(1998));
+  const full=await post(withFacts({client:'1'}));
+  assert.match(await (await get(full.headers.get('location'))).text(),/business facts are full/);
+  assert.equal(row.get().revision,6);
+  assert.equal(db.prepare('SELECT count(*) n FROM spots').get().n,4);
+});
+
+test('unselected facts, changed clients, specs and invalid imports cannot update another profile',async t=>{
+  const {db,get,post}=await setup(t);
+  spotUrl(await post({...campaign,request_id:token()}));
+  const duplicate=await post(withFacts());
+  assert.equal(duplicate.status,303);
+  assert.match(await (await get(duplicate.headers.get('location'))).text(),/profile changed/);
+  for (const details of [{facts:['We sell local art.','We sell local art.']},{facts:['This is private.']},
+      {facts:[null]},{client:'2'},{website:'127.0.0.1'},{website:'harborbooks.com/private'},{website:'name@book.com'}]) {
+    assert.equal((await post(withFacts({client:'1'},details))).status,400);
+  }
+  assert.equal((await post(withFacts({client:'spec'}))).status,400);
+  assert.equal((await post({...withFacts(),keep_facts:'['})).status,400);
+  assert.equal(db.prepare('SELECT count(*) n FROM client_profiles').get().n,0);
+  assert.equal(db.prepare('SELECT count(*) n FROM client_sites').get().n,0);
+  assert.equal(db.prepare('SELECT count(*) n FROM spots').get().n,2);
+});
+
+test('failure while writing selected details rolls back the new client, spot and retry key',async t=>{
+  const {db,post}=await setup(t);
+  db.exec("CREATE TRIGGER stop_profile BEFORE INSERT ON client_sites BEGIN SELECT RAISE(ABORT,'test'); END");
+  const fields=withFacts();
+  assert.equal((await post(fields)).status,500);
+  for (const table of ['clients','client_profiles','quickstart_requests','quickstart_profiles','spots'])
+    assert.equal(db.prepare('SELECT count(*) n FROM '+table).get().n,0);
+  db.exec('DROP TRIGGER stop_profile');
+  assert.equal((await post(fields)).status,303);
+});

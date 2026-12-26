@@ -401,7 +401,7 @@ function start(form) {
       byId('demo-result').textContent='Brief updated. Enter your business name to finish the script.';
     } else byId('demo-result').textContent='Brief updated. Review the selected lines before saving.';
   });
-  let previous,restored=false,priorClient=client?.value;
+  let previous,restored=false,priorClient=client?.value,reuse;
   const isProfile=value=>value && value!=='new' && value!=='spec';
   function fields(selected=style()) {
     const saved=isProfile(client?.value);
@@ -415,6 +415,7 @@ function start(form) {
     const draft={savedAt:Date.now(),tone:style(),target:target(),pace:pace.value,hook:Number(hook.value)};
     for (const field of [advertiser,offer,cta,script,title]) draft[field.name]=field.value;
     if (client) draft.client=client.value;
+    if (reuse) draft.reuse=reuse.snapshot();
     return draft;
   }
   function cache() {
@@ -462,6 +463,7 @@ function start(form) {
     byId('start-compare').hidden=!name || !offer.value.trim();
     updateMeter(report,target());
     updateShare();
+    reuse?.update();
   }
   function remember() {
     const {text}=fields();
@@ -488,6 +490,7 @@ function start(form) {
     const variants=new Map(openings);
     previous=()=>{
       restore(draft);
+      reuse?.restore(draft.reuse);
       edits.clear();
       openings.clear();
       for (const [tone,edit] of pending) edits.set(tone,edit);
@@ -570,6 +573,7 @@ function start(form) {
     cut.scrollTop=0;
   };
   function fillExample(clear) {
+    reuse?.reset();
     if (client) priorClient=client.value=clear?selected:'spec';
     for (const field of [advertiser,offer,cta]) field.value=clear?'':example[field.name];
     title.value='';
@@ -596,22 +600,47 @@ function start(form) {
       } else if (last && (selected==='new' || last.client===selected) &&
                  Array.from(client.options).some(c=>c.value===last.client)) {
         restore(last);
-        restored=true;
+        restored=last;
       } else sessionStorage.removeItem(scratch);
     } catch { /* Keep plain HTML functional if local storage is unavailable. */ }
     form.addEventListener('submit',()=>{
       try {sessionStorage.removeItem(scratch);} catch { /* Storage unavailable. */ }
     });
   }
+  if (!demo) import('./client-facts-tools.js').then(({setupClientFacts})=>{
+    reuse=setupClientFacts(form);
+    reuse.update();
+    if (restored?.client===client.value) reuse.restore(restored.reuse);
+    byId('reuse-suggestion').querySelector('button').onclick=()=>{
+      const match=reuse.match();
+      if (!match) return;
+      stash();
+      const selections=reuse.snapshot();
+      priorClient=client.value=match.value;
+      advertiser.value='';
+      const defaults=profile();
+      if (!cta.value.trim()) cta.value=defaults.cta || '';
+      if (!edits.size && !offer.value.trim()) {
+        choose('tone',defaults.tone || 'conversational');
+        choose('target',defaults.target || 30);
+      }
+      reuse.restore(selections);
+      refresh(); cache();
+      byId('demo-result').textContent='Using the saved client. Your offer and edits are still here.';
+      offer.focus();
+    };
+  }).catch(()=>{ /* The brief still works without optional profile tools. */ });
   if (!demo) import('./research-tools.js').then(({setupResearch})=>{
     setupResearch({
       company:()=>fields().name,
       notes:()=>profile().notes,
+      website:()=>profile().website,
       offer,
-      apply:value=>{
+      apply:(value,host)=>{
         stash();
         offer.value=value;
         refresh();
+        if (host) reuse?.setSource(host);
         cache();
         if (!fields().name) advertiser.focus();
         else offer.focus();
@@ -621,6 +650,11 @@ function start(form) {
   }).catch(()=>{ /* Keep editing available if the optional helper cannot load. */ });
   script.addEventListener('input',remember);
   form.addEventListener('input',event=>{
+    if (event.target.closest('#reuse-facts')) {
+      reuse?.update();
+      cache();
+      return;
+    }
     previous=null;
     if (event.target===client && client.value!==priorClient) {
       // Keep edits between new/spec. A saved client gets its own clean slate
@@ -640,6 +674,7 @@ function start(form) {
     cache();
   });
   notes?.addEventListener('click',()=>{
+    stash();
     offer.value=profile().notes;
     refresh(); cache();
     offer.focus();

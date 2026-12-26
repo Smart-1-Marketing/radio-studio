@@ -253,3 +253,27 @@ main:has(#quickstart) .account-status { margin-bottom:1rem; }
   #quickstart .start-share .link { padding-inline:.34rem; }
   .cut-actions button { width:100%; }
 }
+
+/* Keep reusable details next to the brief and out of the main script controls. */
+#quickstart #reuse-facts {
+  margin:-.45rem 0 1.15rem; padding:0; border:0; border-radius:.85rem;
+}
+#quickstart #reuse-facts summary { color:#195b4b; font-size:.85rem; min-height:2rem; }
+#quickstart #reuse-facts[open] { background:#f2f7f5; padding:.65rem .85rem; }
+#quickstart #reuse-facts:has(input:checked)>summary { color:#00654c; }
+#reuse-facts small { display:block; margin:.2rem 0 .6rem; font-size:.8rem; color:#475967; }
+#reuse-facts small.too-long { color:#93350b; }
+#quickstart #reuse-facts label {
+  display:flex; align-items:flex-start; gap:.7rem; border-top:1px solid #d8e3df; margin:0;
+  padding:.65rem .15rem; font-weight:550; cursor:pointer; overflow-wrap:anywhere;
+}
+#quickstart #reuse-facts label:has(:disabled) { color:var(--muted); cursor:default; }
+#quickstart #reuse-facts input[type=checkbox] {
+  flex:none; width:1.15rem; height:1.15rem; margin:.1rem 0 0; padding:0; accent-color:#176951;
+}
+#reuse-facts strong { display:block; font-weight:800; font-size:.78rem; color:#1a6452; }
+#reuse-suggestion {
+  background:#eef7f5; padding:.5rem .8rem; border-radius:.75rem; margin:-.4rem 0 1rem;
+  display:flex; align-items:center; gap:.1rem .6rem; flex-wrap:wrap; font-size:.85rem; overflow-wrap:anywhere;
+}
+#quickstart #reuse-suggestion button { color:#185443; }

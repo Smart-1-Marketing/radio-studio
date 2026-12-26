@@ -51,6 +51,17 @@ test('saved clients carry their commercials and reusable brief through a rename'
   assert.match(await (await get(saved.headers.get('location'))).text(),/Flower delivery\./);
   assert.equal((await post(url,{...update,name:'Lila’s Blooms',revision:'1'})).status,409);
   assert.equal((await post('/clients',{name:'Harbor Cafe'},south)).status,303);
+  const web={...update,name:'Harbor Cafe',revision:'1',website:'https://Harbor.com/spring?key=secret'};
+  assert.equal((await post(url,web)).status,303);
+  const profile=await (await get(url)).text();
+  assert.match(profile,/name="website".*value="harbor.com"/);
+  assert.doesNotMatch(profile,/key=secret/);
+  assert.equal((await post(url,{...web,revision:'2',website:'127.0.0.1'})).status,400);
+  assert.equal((await post(url,{...update,revision:'2'})).status,303);
+  assert.match(await (await get('/start')).text(),/data-website="harbor.com"/);
+  assert.doesNotMatch(await (await get('/start',south)).text(),/harbor.com/);
+  assert.equal((await post(url,{...web,revision:'3',website:''})).status,303);
+  assert.doesNotMatch(await (await get('/start')).text(),/harbor.com/);
   const reopened=openDatabase(dir);
   assert.equal(reopened.prepare('SELECT contact FROM client_profiles WHERE station=? AND client=?').get(north.id,legacy).contact,'Rita');
   reopened.close();

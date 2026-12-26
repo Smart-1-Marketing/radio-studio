@@ -1,3 +1,4 @@
+import { registerSpecClient } from './spec-client.js';
 import { registerHomepage } from './homepage.js';
 import { initBranding, registerBranding } from './branding.js';
 import { registerApprovals } from './approvals.js';
@@ -36,7 +37,7 @@ const editorTools = readFileSync(new URL('./editor-tools.js', import.meta.url), 
 const day = 86400000;
 const cookie = 'radio_station_session';
 const cookieOpts = { httpOnly: true, sameSite: 'lax', path: '/' };
-const css = ['studio.css','billing.css','suite.css','quickstart.css','record.css','trial.css','production.css','client-studio.css','loudness.css','mix.css','research.css','branding.css','approvals.css','feedback.css'].map(file=>readFileSync(new URL(file,import.meta.url),'utf8')).join('\n');
+const css = ['studio.css','billing.css','suite.css','quickstart.css','record.css','trial.css','production.css','client-studio.css','loudness.css','mix.css','research.css','branding.css','approvals.css','feedback.css','spec-client.css'].map(file=>readFileSync(new URL(file,import.meta.url),'utf8')).join('\n');
 function reject(status, message) { throw Object.assign(new Error(message), { status }); }
 function value(body, key, limit, optional = false) {
   const v = typeof body?.[key] === 'string' ? body[key].trim() : '';
@@ -83,7 +84,7 @@ export function createApp({ db, origin, writeScripts, researchBusiness, readHome
   });
   app.use(express.urlencoded({ extended:false, limit:'64kb', parameterLimit:16 }));
   app.get('/studio.css', (req, res) => res.type('css').send(css));
-  for (const file of ['shell.js','audio-tools.js','review-tools.js','library-tools.js','loudness-tools.js','mix-tools.js','research-tools.js','branding-tools.js','approvals-tools.js']) {
+  for (const file of ['shell.js','audio-tools.js','review-tools.js','library-tools.js','loudness-tools.js','mix-tools.js','research-tools.js','branding-tools.js','approvals-tools.js','client-facts.js','client-facts-tools.js']) {
     const source = readFileSync(new URL(file,import.meta.url),'utf8');
     app.get('/'+file,(req,res)=>res.type('js').send(source));
   }
@@ -239,11 +240,16 @@ export function createApp({ db, origin, writeScripts, researchBusiness, readHome
     if (!req.spot) return res.sendStatus(404);
     next();
   });
+  registerSpecClient(app,db);
   stationAudio(app, db, renderVoice);
   registerMixSave(app,db);
   stationSnap(app,db,origin);
   stationRevisions(app, db);
   app.get('/spots/:id',(req,res) => {
+    if (!req.spot.client && req.spot.version===1 && req.spot.brief.includes('\n') &&
+        db.prepare('SELECT 1 FROM quickstart_requests WHERE station=? AND spot=?').get(req.station.id,req.spot.id)) {
+      req.spot.advertiser=req.spot.brief.split('\n',1)[0].trim();
+    }
     const options = db.prepare('SELECT options FROM writing_jobs WHERE spot=?').get(req.spot.id)?.options;
     const clients = db.prepare('SELECT id,name FROM clients WHERE station=? ORDER BY name COLLATE NOCASE').all(req.station.id);
     const recorded = Boolean(db.prepare('SELECT 1 FROM takes WHERE spot=?').get(req.spot.id));
@@ -254,10 +260,16 @@ export function createApp({ db, origin, writeScripts, researchBusiness, readHome
       AND NOT EXISTS(SELECT 1 FROM snap_receipts WHERE take=t.id)`).get(req.spot.id,req.station.id,req.spot.script);
     const version = db.prepare('SELECT edition,source FROM spot_versions WHERE spot=?').get(req.spot.id);
     const edition = version?.edition || 1;
+    const kept=req.query.saved==='profile' && req.spot.client &&
+      db.prepare('SELECT result FROM quickstart_profiles WHERE spot=?').get(req.spot.id)?.result;
+    const message=kept==='saved'?'Spot saved. Your selected details are ready for future spots.':
+      kept==='full'?'Spot saved. The client’s business facts are full, so your selections stayed with this spot.':
+      'Spot saved. The client profile changed or already exists. Check the profile to add your selections.';
+    const profileNotice=kept?`<p class="notice" role="status">${message} <a href="/clients/${req.spot.client}#brand">View client details</a></p>`:'';
     res.send(editor(req.station, req.spot, {
       parentKey:version && req.query.saved==='script' ? digest(req.sessionHash+'-draft-'+version.source) : '',
       brand, edition, draftKey:digest(req.sessionHash+'-draft-'+req.spot.id),
-      notice: req.station.expired ? '' : quotaNotice(db,req.station.id,{writing:writeScripts && !options,render:Boolean(renderVoice && req.spot.script)}),
+      notice: req.station.expired ? '' : profileNotice+(quotaNotice(db,req.station.id,{writing:writeScripts && !options,render:Boolean(renderVoice && req.spot.script)}) || ''),
       clients, options: JSON.parse(options || '[]'), canWrite: Boolean(writeScripts),
       ...audioPanel(db,req.spot,origin,Boolean(renderVoice),req.station.expired),
       snap:snapPanel(db,req.spot,recorded,req.station.expired),

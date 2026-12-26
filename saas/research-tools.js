@@ -104,7 +104,7 @@ export function appendFacts(original,texts) {
   return lines.join(' ');
 }
 
-export function setupResearch({company,notes,offer,apply}) {
+export function setupResearch({company,notes,offer,apply,website}) {
   const byId=id=>document.getElementById('research-'+id);
   const dialog=byId('dialog');
   if (!dialog?.showModal) return;
@@ -236,6 +236,7 @@ export function setupResearch({company,notes,offer,apply}) {
   open.hidden=false;
   open.onclick=()=>{
     source.value=notes() || '';
+    domain.value=website?.() || '';
     useNotes.hidden=true;
     if (web) query.value=company();
     dialog.showModal();
@@ -265,8 +266,9 @@ export function setupResearch({company,notes,offer,apply}) {
   add.onclick=()=>{
     const value=review();
     if (add.disabled) return;
+    const host=active===site && !homepage.hidden?new URL(homepage.href).hostname:'';
     dialog.close();
-    apply(value);
+    apply(value,host);
   };
   for (const option of modes) toggle(option).onclick=()=>method(option);
   domain.oninput=()=>show([]);

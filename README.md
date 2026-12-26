@@ -203,6 +203,14 @@ An on-device TextRank algorithm suggests up to three distinct excerpts. Review t
 
 With `OPENAI_API_KEY` on the workspace service, **Search the web** sends only an explicitly submitted public business name and location or public domain to the OpenAI Responses API. It uses web search and requires source citations. Verify names, location and each source before using a claim. Set `RADIO_SAAS_RESEARCH_MODEL` to override the default `gpt-4.1-mini`. Each search attempt consumes one shared AI writing batch, including provider failures. Pasted text and private client contacts are never sent automatically.
 
+### Saving details for the next spot
+
+In **New spot**, type a business name. If a matching profile appears, choose **Use saved client** to keep the current offer and any script edits. For an empty brief, **Use saved client brief** brings in the client's notes.
+
+Expand **Keep for future spots** and check only details worth reusing, such as a location or regular hours. When you use **Find business facts** with a website, you can also keep the domain if the client has none. Saving the spot adds the selected details to the team's client profile. Unchecked discounts and dates stay in the current brief. Review or change the notes and website under **Clients → Brand defaults → Edit client details**. A saved domain fills in the research form for next time. It is only fetched on request.
+
+For a pitch, choose **Spec spot** to skip the profile. Once the client is ready, open the spot and choose **Save spec to a client**. Choose a saved client or create one with an optional contact. This files the existing spot without changing its recording, script history, review links or approval. Save any pending script changes separately.
+
 ### Working with past commercials
 
 The station opens to its spot library. Resume the last updated commercial, search by spot or client, filter by review status, or listen to a take in the list. **Clients** opens saved profiles with their commercials, contact details and reusable brief notes. Renaming a client keeps its spots attached.

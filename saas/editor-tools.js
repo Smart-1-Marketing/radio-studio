@@ -28,10 +28,58 @@ if (words) {
     }
     const draft = JSON.parse(sessionStorage.getItem(draftKey));
     if (draft && draft.savedAt>Date.now()-1800000 && typeof draft.text==='string' && draft.text!==defaultCopy && draft.text.length<=words.maxLength) {
-      saved = draft.text;
-      notice.hidden = false;
+      // A client attachment reloads this same editor with a fresh form snapshot.
+      // Restore only the copy carried through that action, never a newer script.
+      if (form.hasAttribute('data-client') && draft.attachVersion===form.elements.version.value &&
+          draft.savedAt>Date.now()-60000) {
+        words.value=draft.text;
+        status.textContent='Spot saved to the client. Your script edits are still unsaved.';
+        delete draft.attachVersion;
+        sessionStorage.setItem(draftKey,JSON.stringify(draft));
+      } else {
+        saved = draft.text;
+        notice.hidden = false;
+      }
     } else sessionStorage.removeItem(draftKey);
   } catch { /* The editor still works without session storage. */ }
+  const spec=document.querySelector('#spec-client');
+  if (spec) {
+    const panel=spec.querySelector('details');
+    const warning=spec.querySelector('.spec-warning');
+    const savedClient=spec.querySelector('select');
+    const name=spec.querySelector('[name=name]');
+    const key=text=>text.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase();
+    document.querySelector('a[href="#spec-client"]').onclick=()=>{ panel.open=true; };
+    if (location.hash==='#spec-client') panel.open=true;
+    spec.addEventListener('input',()=>{ warning.textContent=''; });
+    spec.addEventListener('submit',event=>{
+      function stop(message) {
+        event.preventDefault();
+        warning.textContent=message;
+        warning.focus();
+      }
+      if (words.readOnly) return stop('Finish or discard the recording before saving to a client.');
+      if (event.target.contains(name)) {
+        if (!name.value.trim()) return stop('Enter a client name.');
+        const match=savedClient && Array.from(savedClient.options).find(option=>option.value && key(option.textContent)===key(name.value));
+        if (match) {
+          savedClient.value=match.value;
+          savedClient.closest('details').open=true;
+          stop('This client is already saved. Check the selected client and choose Save to client.');
+          savedClient.focus();
+          return;
+        }
+      }
+      if (!dirty()) return;
+      try {
+        sessionStorage.setItem(draftKey,JSON.stringify({
+          text:words.value,savedAt:Date.now(),attachVersion:form.elements.version.value
+        }));
+      } catch {
+        stop('Save your script edits first. This browser can’t keep them during the client change.');
+      }
+    });
+  }
   function updateTiming() {
     const changed = dirty();
     practice.disabled = words.readOnly || !words.value.trim();
