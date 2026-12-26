@@ -603,6 +603,22 @@ function start(form) {
       try {sessionStorage.removeItem(scratch);} catch { /* Storage unavailable. */ }
     });
   }
+  if (!demo) import('./research-tools.js').then(({setupResearch})=>{
+    setupResearch({
+      company:()=>fields().name,
+      notes:()=>profile().notes,
+      offer,
+      apply:value=>{
+        stash();
+        offer.value=value;
+        refresh();
+        cache();
+        if (!fields().name) advertiser.focus();
+        else offer.focus();
+        byId('demo-result').textContent='Facts added. Check the script or choose Undo to go back.';
+      }
+    });
+  }).catch(()=>{ /* Keep editing available if the optional helper cannot load. */ });
   script.addEventListener('input',remember);
   form.addEventListener('input',event=>{
     previous=null;

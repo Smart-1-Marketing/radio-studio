@@ -41,6 +41,43 @@ function promoDialog() {
   </dialog>`;
 }
 
+function researchDialog(web) {
+  return `<dialog id="research-dialog" aria-labelledby="research-title">
+    <div class="start-title"><h2 id="research-title">Find business facts</h2>
+      <button type="button" class="link" id="research-cancel">Close</button></div>
+    ${web?`<div class="research-method">
+      <button type="button" aria-pressed="true" id="research-choose-web">${icon('search')} Web search</button>
+      <button type="button" aria-pressed="false" id="research-choose-paste">${icon('copy')} Paste text</button>
+    </div>
+    <form id="research-web" autocomplete="off">
+      <label>Website or business name and city
+        <input id="research-query" type="text" maxlength="240" placeholder="Juniper Coffee, Portland, OR" required>
+      </label>
+      <small>Only this search goes to OpenAI. For a website, we send the domain only. Leave out private information.</small>
+      <button id="research-go">${icon('search')} Search the web</button>
+      <small>Uses one AI script batch per attempt, even if no facts are found. <a href="/usage" target="_blank" rel="noopener">Check usage</a></small>
+    </form>`:''}
+    <div id="research-paste"${web?' hidden':''}>
+      <p>Paste text from a business website, brochure or client email to pull out useful details.</p>
+      <label>Business information
+        <textarea id="research-source" rows="4" maxlength="12000" placeholder="We roast coffee daily at our waterfront café. Open at six every morning. Call 555-0100."></textarea>
+      </label>
+      <button type="button" id="research-notes" class="link" hidden>Use saved business facts</button>
+      <small>Processed on this device. No AI credits used.</small>
+    </div>
+    <p id="research-status" role="status"></p>
+    <fieldset id="research-results" hidden>
+      <legend>Choose what to add to your brief</legend>
+      <small>Confirm each fact with the business before recording. Your existing words stay in place.</small>
+      <div id="research-list"></div>
+    </fieldset>
+    <div id="research-actions" hidden>
+      <small id="research-count" role="status"></small>
+      <button type="button" id="research-apply" disabled class="button light">Add to brief ${icon('arrow')}</button>
+    </div>
+  </dialog>`;
+}
+
 function scriptDialogs() {
   const directions = ['conversational','playful','direct'].map(key=>`<article data-style="${key}">
     <h3>${icon(key)} ${tones[key]}</h3><output></output>
@@ -66,7 +103,7 @@ function scriptDialogs() {
   </dialog>`;
 }
 
-function renderStart(station,clients=[],trial=false,selected=null,draftKey='') {
+function renderStart(station,clients=[],trial=false,selected=null,draftKey='',web=false) {
   const demo = !station;
   const profile = clients.find(c=>c.id===selected);
   const heading = demo ? 'Try a radio spot' : 'Create a commercial';
@@ -100,12 +137,13 @@ function renderStart(station,clients=[],trial=false,selected=null,draftKey='') {
           <h2><span>01</span> The brief</h2>
           <button type="button" class="link" id="start-example" hidden>Try an example</button>
         </div>
-        ${demo?'':`<label>Client
-          <select name="client">
+        ${demo?'':`<div class="research-row"><label for="brief-client">Client</label>
+          <button type="button" id="research-open" class="link" hidden>${icon('search')} Find business facts</button></div>
+          <select id="brief-client" name="client">
             <option value="new">Save as a client</option>
             <option value="spec">Spec spot · Skip saving a client</option>
             ${saved?`<optgroup label="Saved clients">${saved}</optgroup>`:''}
-          </select></label>`}
+          </select>`}
         <label id="start-name">Business name
           <input name="advertiser" maxlength="120" placeholder="Juniper Coffee">
         </label>
@@ -176,6 +214,7 @@ function renderStart(station,clients=[],trial=false,selected=null,draftKey='') {
     ${demo?'</fieldset>':'</form>'}
     ${rehearsal()}
     ${promoDialog()}
+    ${demo?'':researchDialog(web)}
     ${scriptDialogs()}
     <script type="module" src="/quickstart-tools.js"></script>`,station,{library:true});
 }
@@ -255,7 +294,7 @@ export function registerDemo(app) {
   app.get('/quickstart-tools.js',(req,res)=>res.type('js').send(tools));
 }
 
-export function registerQuickstart(app,{db}) {
+export function registerQuickstart(app,{db,researchBusiness}) {
   db.exec(`CREATE TABLE IF NOT EXISTS quickstart_requests(
     station INTEGER NOT NULL REFERENCES stations(id), request_id TEXT NOT NULL, fingerprint TEXT NOT NULL,
     spot INTEGER NOT NULL REFERENCES spots(id), PRIMARY KEY(station,request_id)
@@ -272,7 +311,7 @@ export function registerQuickstart(app,{db}) {
     if (selected!==undefined && !clients.some(c=>String(c.id)===selected))
       fail(404,'This client is unavailable.');
     const draftKey = digest('radio-draft:'+req.sessionHash+':'+(selected || ''));
-    res.send(renderStart(req.station,clients,trial && !selected,Number(selected),draftKey));
+    res.send(renderStart(req.station,clients,trial && !selected,Number(selected),draftKey,Boolean(researchBusiness)));
   });
   app.post('/start',(req,res)=>{
     const form = readForm(req.body);

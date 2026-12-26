@@ -7,6 +7,8 @@ import { access, newSpot, editor, page, esc } from './views.js';
 import { publicSnap, stationSnap, snapPanel } from './snap.js';
 import { publicReviews, stationAudio, audioPanel, registerMicrophone } from './delivery.js';
 import { stationRevisions, scriptHistory, revisionPanel, saveStudioScript, versionFields } from './revisions.js';
+import { registerMixSave } from './mix-save.js';
+import { registerResearch } from './research.js';
 import { registerQuickstart, registerDemo } from './quickstart.js';
 import { registerTrials, registerTrialDispatch } from './trial.js';
 import { initTrialRequests, registerTrialRequests, canRegister } from './trial-requests.js';
@@ -31,7 +33,7 @@ const editorTools = readFileSync(new URL('./editor-tools.js', import.meta.url), 
 const day = 86400000;
 const cookie = 'radio_station_session';
 const cookieOpts = { httpOnly: true, sameSite: 'lax', path: '/' };
-const css = ['studio.css','billing.css','suite.css','quickstart.css','record.css','trial.css','production.css','client-studio.css'].map(file=>readFileSync(new URL(file,import.meta.url),'utf8')).join('\n');
+const css = ['studio.css','billing.css','suite.css','quickstart.css','record.css','trial.css','production.css','client-studio.css','loudness.css','mix.css','research.css'].map(file=>readFileSync(new URL(file,import.meta.url),'utf8')).join('\n');
 function reject(status, message) { throw Object.assign(new Error(message), { status }); }
 function value(body, key, limit, optional = false) {
   const v = typeof body?.[key] === 'string' ? body[key].trim() : '';
@@ -50,7 +52,7 @@ async function hashPassword(password) {
   return {salt,verifier:(await derive(password,salt,64)).toString('hex')};
 }
 
-export function createApp({ db, origin, writeScripts, renderVoice, sendReset, sendTrial, trialFetch, billing=null, edisonFetch }) {
+export function createApp({ db, origin, writeScripts, researchBusiness, renderVoice, sendReset, sendTrial, trialFetch, billing=null, edisonFetch }) {
   initTeam(db);
   initBilling(db);
   initSuite(db);
@@ -77,7 +79,7 @@ export function createApp({ db, origin, writeScripts, renderVoice, sendReset, se
   });
   app.use(express.urlencoded({ extended:false, limit:'64kb', parameterLimit:16 }));
   app.get('/studio.css', (req, res) => res.type('css').send(css));
-  for (const file of ['shell.js','audio-tools.js','review-tools.js','library-tools.js']) {
+  for (const file of ['shell.js','audio-tools.js','review-tools.js','library-tools.js','loudness-tools.js','mix-tools.js','research-tools.js']) {
     const source = readFileSync(new URL(file,import.meta.url),'utf8');
     app.get('/'+file,(req,res)=>res.type('js').send(source));
   }
@@ -208,7 +210,8 @@ export function createApp({ db, origin, writeScripts, renderVoice, sendReset, se
     next();
   });
   registerClientRoutes(app, db);
-  registerQuickstart(app,{db});
+  registerResearch(app,{db,researchBusiness});
+  registerQuickstart(app,{db,researchBusiness});
   registerLibrary(app, db);
   app.get('/spots/new', (req,res) => {
     if (req.station.expired) return res.redirect(303,'/usage');
@@ -229,6 +232,7 @@ export function createApp({ db, origin, writeScripts, renderVoice, sendReset, se
     next();
   });
   stationAudio(app, db, renderVoice);
+  registerMixSave(app,db);
   stationSnap(app,db,origin);
   stationRevisions(app, db);
   app.get('/spots/:id',(req,res) => {

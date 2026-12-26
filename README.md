@@ -195,6 +195,12 @@ The trial never charges a card. Explicit subscription checkout starts billing im
 
 See [Stripe setup and payment verification](saas/BILLING.md) before enabling payments. The app has no built-in prices.
 
+### Business research
+
+In **New spot → Find business facts**, paste public website text or start from saved business facts. An on-device TextRank algorithm suggests up to three distinct excerpts. Review the terms and select what belongs in the brief. Applying suggestions preserves manual script edits and can be undone. This works without an API key or allowance.
+
+With `OPENAI_API_KEY` on the workspace service, **Search the web** sends only an explicitly submitted public business name and location or public domain to the OpenAI Responses API. It uses web search and requires source citations. Verify names, location and each source before using a claim. Set `RADIO_SAAS_RESEARCH_MODEL` to override the default `gpt-4.1-mini`. Each search attempt consumes one shared AI writing batch, including provider failures. Pasted text and private client contacts are never sent automatically.
+
 ### Working with past commercials
 
 The station opens to its spot library. Resume the last updated commercial, search by spot or client, filter by review status, or listen to a take in the list. **Clients** opens saved profiles with their commercials, contact details and reusable brief notes. Renaming a client keeps its spots attached.
@@ -216,6 +222,12 @@ For optional AI narration, configure `ELEVENLABS_API_KEY` and set `RADIO_SAAS_VO
 Listen to the take and choose **Create review link**. Copy the link, scan its QR code or choose **Draft email**. A single valid email in the client contact field pre-fills the recipient. Check the recipient and send from your email app. Compatible devices also offer native sharing. QR codes are generated locally. Anyone holding the link can listen and submit one approval or change request. Approval enables downloading the reviewed file in its original format. Links expire in seven days. Close the link to revoke access. From the editor, changing the words of a recorded spot creates a new version. To record another take of a shared commercial, use **Record a new version**. The earlier review and download remain available under their original approval and expiry rules.
 
 Reviewers can attach playback times to comments. A name is optional and self-reported. This records a decision by a link holder without verifying identity. Closing a link keeps the decision. A new link for approved audio keeps the approval. Restarting review after a change request on the same take replaces that feedback, so start a new version to preserve it. **Download delivery ZIP** packages the exact approved audio, script and approval record for the studio. The client link downloads the approved audio only.
+
+### Music and loudness
+
+Open a saved studio voice take and choose **Add background music**. Choose a WAV or MP3 you have licensed for this commercial (up to 32 MiB and three minutes). Your browser adjusts the level under speech, loops and fades the music, and fills shortfalls up to three seconds. Compare the voice and mix, then download locally or save as a new version for approval. Advanced options cover the starting point, levels, fade and filling the slot. Only the finished WAV is uploaded on save. Both versions count toward storage. The mix renderer supports up to 90 seconds and folds large stereo mixes to mono to fit the 12 MiB limit. Snap recordings and existing mixes are excluded from this shortcut.
+
+**Check loudness** analyzes the saved audio locally. The default is −24 LUFS integrated with a −2 dBTP ceiling. Advanced options offer EBU, digital and custom targets. The tool uses K-weighted gated loudness and a 4× oversampled peak estimate. This is an advisory check. Confirm your station’s delivery specification. The optional gain-adjusted WAV is a local copy and may stay below target to avoid excessive gain or peaks. The approved file stays unchanged.
 
 ### Smart 1 Snap
 

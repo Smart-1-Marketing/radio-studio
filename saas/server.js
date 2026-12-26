@@ -4,6 +4,7 @@ import { createResetSender, initRecovery, ownerRescue } from './recovery.js';
 import { initTeam } from './team.js';
 import { initOperator, setOperator } from './operator.js';
 import { createBilling, startBilling } from './stripe-config.js';
+import { createResearchProvider } from './research.js';
 import { createApp } from './app.js';
 
 const db = openDatabase(process.env.RADIO_SAAS_DATA_DIR || './data/workspaces');
@@ -37,6 +38,7 @@ if (process.argv[2] === 'check-billing') {
   const url = new URL(process.env.RADIO_SAAS_URL || process.env.RENDER_EXTERNAL_URL || 'http://localhost:' + port);
   if (url.protocol !== 'https:' && !['localhost','127.0.0.1','[::1]'].includes(url.hostname))
     throw new Error('Set RADIO_SAAS_URL to the public HTTPS origin.');
+  const researchBusiness = createResearchProvider({key:process.env.OPENAI_API_KEY,model:process.env.RADIO_SAAS_RESEARCH_MODEL});
   const writeScripts = process.env.OPENAI_API_KEY ? (await import('../src/services/openai.js')).writeScripts : null;
   let renderVoice;
   if (process.env.ELEVENLABS_API_KEY && process.env.RADIO_SAAS_VOICE_ID) {
@@ -46,5 +48,5 @@ if (process.argv[2] === 'check-billing') {
   }
   const billing = startBilling();
   if (billing?.live && url.protocol!=='https:') throw new Error('Live billing requires an HTTPS origin.');
-  createApp({db,billing,origin:url.origin,writeScripts,renderVoice,sendReset:createResetSender()}).listen(port, () => console.log('Radio Studio workspace at ' + url.origin));
+  createApp({db,billing,origin:url.origin,researchBusiness,writeScripts,renderVoice,sendReset:createResetSender()}).listen(port, () => console.log('Radio Studio workspace at ' + url.origin));
 }
