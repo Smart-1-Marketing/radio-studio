@@ -3,9 +3,9 @@
 export function factKind(text) {
   if (/\b(?:terms apply|restrictions|exclusions|only valid|valid only|limit(?:ed to)?|one per|expires?|subject to|while supplies last|conditions apply|minimum|must be|cannot be combined|no purchase)\b/i.test(text)) return 'Terms';
   if (/\b(?:call|text us|email|visit us|phone|contact|book online|order online|reservations?)\b|\d{3}[ .-]\d{4}|https?:\/\/|www\.|\S+@\S+/i.test(text)) return 'Contact';
+  if (/\b(?:save|deal|discount|special|free|sale|buy|off)\b|[%$]/i.test(text)) return 'Promotion';
   if (/\b(?:open|closed|hours|weekends?|weekdays?|monday|tuesday|wednesday|thursday|friday|saturday|sunday|daily)\b|\b\d{1,2}:\d\d\b/i.test(text)) return 'Hours';
   if (/\b(?:located|location|serving|neighborhood|downtown|based in|street|avenue|road|boulevard)\b/i.test(text)) return 'Location';
-  if (/\b(?:save|deal|discount|special|free|sale|buy|off)\b|[%$]/i.test(text)) return 'Promotion';
   if (/\b(?:specialize|offer|offers|provide|services?|repairs?|deliver|roast|make|bake|sell|build|design|products?)\b/i.test(text)) return 'What they offer';
   return 'Business fact';
 }
