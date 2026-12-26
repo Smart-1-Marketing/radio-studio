@@ -16,3 +16,22 @@ services:
         value: 24.19.0
       - key: RADIO_SAAS_DATA_DIR
         value: /var/data/workspaces
+      # Reuse provider connections in this Render workspace. Sync after key rotation.
+      - key: OPENAI_API_KEY
+        fromService:
+          type: web
+          name: smart1-adbuilder
+          envVarKey: OPENAI_API_KEY
+      - key: ELEVENLABS_API_KEY
+        fromService:
+          type: web
+          name: Radio Promo
+          envVarKey: ELEVENLABS_API_KEY
+      - key: RADIO_SAAS_VOICE_ID
+        value: JBFqnCBsd6RMkjVDRZzb # George, the stock voice in the ElevenLabs quickstart
+      - key: RADIO_SAAS_EDISON_VOICE
+        value: "1"
+      - key: RADIO_SAAS_SUITE_APPROVALS
+        value: "1"
+      - key: RADIO_SAAS_CHECK_RUN
+        value: juniper-1
