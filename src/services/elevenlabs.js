@@ -1,5 +1,4 @@
 import { config } from '../config.js';
-import { log } from './store.js';
 
 function headers(extra = {}) {
   if (!config.elevenlabs.key) throw new Error('ElevenLabs key is not set. Add ELEVENLABS_API_KEY.');
@@ -139,7 +138,7 @@ export async function renderAudio({ voiceId, script, energy = 'conversational' }
   const res = await fetch(
     `${config.elevenlabs.base}/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`,
     {
-      method: 'POST',
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(60000),
       headers: headers({ 'Content-Type': 'application/json', Accept: 'audio/mpeg' }),
       body: JSON.stringify({
         text: script,
@@ -149,11 +148,19 @@ export async function renderAudio({ voiceId, script, energy = 'conversational' }
     }
   );
   if (!res.ok) {
-    const body = await res.text();
-    log.error('elevenlabs.tts', body.slice(0, 300));
+    await res.body?.cancel();
     throw new Error(`ElevenLabs render failed (${res.status}).`);
   }
-  return Buffer.from(await res.arrayBuffer());
+  if (!res.headers.get('content-type')?.startsWith('audio/mpeg')) throw new Error('Unexpected voice format.');
+  const chunks=[];
+  let length=0;
+  for await (const part of res.body) {
+    length+=part.length;
+    if (length>12*1024*1024) throw new Error('Voice recording too large.');
+    chunks.push(part);
+  }
+  if (!length) throw new Error('Empty voice recording.');
+  return Buffer.concat(chunks);
 }
 
 export async function accountCheck() {

@@ -149,7 +149,9 @@ When configured, **Brief and script options** offers three AI scripts for the sa
 
 Run `npm install`, then `npm run saas`. Open http://localhost:3100/join. In a second terminal in the same checkout, run `npm run --silent saas:invite` and paste the resulting code into the signup form. Invitations expire in seven days. Run `npm run test:saas` for the workspace and audio delivery tests.
 
-On Render, select the Blueprint file `saas/render.yaml` on `main`. The pilot uses the assigned HTTPS URL for signup, form submissions and review links. Set `RADIO_SAAS_URL` to override it for a custom domain.
+The Smart 1 Render workspace uses `saas/render.yaml` on `main`. Its provider settings reference the existing Smart 1 ad builder OpenAI key and Radio Promo ElevenLabs key through Render. Sync the Blueprint again after either key rotates. The stock choice is George, the public voice in the ElevenLabs quickstart. Confirm commercial rights and the account's voice creation permissions before client use. Other Render workspaces should replace the two service references with their own authorized providers and omit the Smart 1 launch settings. The pilot uses the assigned HTTPS URL for signup, form submissions and review links. Set `RADIO_SAAS_URL` to override it for a custom domain.
+
+The production launch check runs only for `RADIO_SAAS_CHECK_RUN=juniper-1` on the registered Radio origin with both providers configured. It consumes at most one writing request and one stock voice request per persistent database. It saves a marker before the first request, uses an isolated temporary workspace for approval and download, deletes the test files and logs a pass or failed stage. It sends no emails and never creates a cloned voice. Check the Render app logs for `Radio production check`. The marker prevents replays on subsequent deployments.
 
 For other hosts, start this entry point as its own Node 24 service with `npm run saas`. Set `RADIO_SAAS_URL` to its public HTTPS origin, and `RADIO_SAAS_DATA_DIR` to a directory on a persistent disk. Create invitations using that same service and disk. An optional `OPENAI_API_KEY` enables the existing commercial script writer. Each organization gets ten sets of scripts per UTC day during the pilot. Each request writes three styles. A failed generation counts toward that allowance. Manual scripts work without a provider.
 
@@ -221,7 +223,7 @@ Open any saved script or recording and choose **Create campaign**. Compare edita
 
 A replacement offer starts fresh. Include the new dates and terms. The client's saved required wording still applies. Check dates, claims, restrictions and estimated read times in every draft. A long offer can exceed a short slot. Each variation has its own recording and approval. The original stays intact. **View campaign** in the library brings you back to the latest versions. From there, create one review link for eligible recordings belonging to the same client. Share that link manually.
 
-For individual recordings, an optional verified sender adds **Send review**, an optional reminder, decision notifications and an approved download link. Manual sharing remains available. See [Automated review emails](saas/APPROVAL-MAIL.md).
+For individual recordings, Smart 1 Suite through EDISON or a configured Resend sender adds **Send review**, an optional reminder, decision notifications and an approved download link. Manual sharing remains available. See [Automated review emails](saas/APPROVAL-MAIL.md).
 
 Operators can open **Usage → Manage workspaces → Launch dashboard** for trial conversion, verified receipts, recording and approval activity, usage and estimated costs. See [Launch dashboard](saas/LAUNCH.md) for the metric definitions, tracking start and configurable cost assumptions.
 

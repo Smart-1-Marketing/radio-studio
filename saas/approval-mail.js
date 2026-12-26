@@ -58,6 +58,10 @@ function initMail(db) {
     PRIMARY KEY(run,kind)
   );
   CREATE INDEX IF NOT EXISTS approval_mail_due ON approval_mail_jobs(status,due);`);
+  // Preserve the channel the producer selected. Never forward existing
+  // Resend recipients to Suite if the service configuration changes.
+  if (!db.prepare('PRAGMA table_info(approval_mail)').all().some(c=>c.name==='channel'))
+    db.exec("ALTER TABLE approval_mail ADD COLUMN channel TEXT NOT NULL DEFAULT 'resend'");
 }
 
 function enqueue(db,run,kind,due) {
@@ -110,7 +114,7 @@ export function mutePanel(db,review) {
     <button class="link">Stop follow-up emails for this review</button></form>`;
 }
 
-function createRun(db,req,origin) {
+function createRun(db,req,origin,channel) {
   const now=Date.now();
   const station=req.station.id;
   const body=req.body || {};
@@ -145,18 +149,23 @@ function createRun(db,req,origin) {
   const link=review || token();
   if (!review) db.prepare('UPDATE takes SET review=?,expires=? WHERE id=?').run(link,expires,take);
   db.prepare(`INSERT INTO approval_mail(id,station,member,producer,recipient,spot,take,link,origin,created,expires,
-    title,brand,slogan,theme,reminder,notify,delivery,fingerprint) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+    title,brand,slogan,theme,reminder,notify,delivery,fingerprint,channel) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
     .run(id,station,req.station.memberId,producer,recipient,spot,take,digest(link),origin,now,expires,
-      t.title,t.brand,t.slogan,t.theme,Number(reminder),Number(notify),Number(delivery),fingerprint);
+      t.title,t.brand,t.slogan,t.theme,Number(reminder),Number(notify),Number(delivery),fingerprint,channel);
   enqueue(db,id,'invite',now);
   return id;
 }
 
-export function registerApprovalMail(app,{db,origin,sendApprovalMail}) {
+export function registerApprovalMail(app,{db,origin,sendApprovalMail,sessionStation}) {
   app.post('/spots/:id/approval-mail',async(req,res,next)=>{
     try {
-      if (!sendApprovalMail) fail(503,'Studio email is unavailable. Create a review link and share it manually.');
-      const only=transaction(db,()=>createRun(db,req,origin));
+      if (!sendApprovalMail || (sendApprovalMail.ready && !await sendApprovalMail.ready())) fail(503,'Studio email is unavailable. Create a review link and share it manually.');
+      const station=sessionStation(req.sessionHash);
+      if (station?.id!==req.station.id || station.memberId!==req.station.memberId)
+        fail(403,'Sign in again to send this review.');
+      const channel=sendApprovalMail.channel || 'resend';
+      if ((req.body?.channel || 'resend')!==channel) fail(409,'Email settings changed. Reopen the recording and confirm the recipient.');
+      const only=transaction(db,()=>createRun(db,req,origin,channel));
       if (only) await dispatchApprovalMail({db,origin,sendApprovalMail,only});
       res.redirect(303,'/spots/'+req.spot.id+'#client-review');
     } catch (err) {next(err);}
@@ -174,17 +183,14 @@ export function registerApprovalMail(app,{db,origin,sendApprovalMail}) {
 
 // A bounded lease lets another worker resume a request after a restart.
 // Provider retries use one stable key and identical payload for at most 12 h.
-function claimJob(db,now,origin,only) {
+function claimJob(db,now,origin,only,channel) {
   const job=db.prepare(`SELECT * FROM approval_mail_jobs WHERE status='queued' AND due<=?
-    AND (? IS NULL OR run=?) ORDER BY due,run,kind LIMIT 1`).get(now,only,only);
+    AND (? IS NULL OR run=?) AND run IN (SELECT id FROM approval_mail WHERE channel=?)
+    ORDER BY due,run,kind LIMIT 1`).get(now,only,only,channel);
   if (!job) return;
   const run=db.prepare('SELECT * FROM approval_mail WHERE id=?').get(job.run);
-  const current=db.prepare(`SELECT t.review,t.expires,t.decision,CASE WHEN ? IS NULL THEN a.email ELSE m.email END AS email
-    FROM takes t JOIN spots s ON s.id=t.spot AND s.version=t.version JOIN stations a ON a.id=s.station
-    LEFT JOIN members m ON m.id=? AND m.station=s.station WHERE t.id=? AND s.station=? AND s.id=?`)
-    .get(run.member,run.member,run.take,run.station,run.spot);
-  if (run.stopped || run.origin!==origin || run.expires<=now || !current?.review || digest(current.review)!==run.link ||
-    current.expires!==run.expires || address(current.email)!==run.producer || isExpired(db,run.station,now)) {
+  const current=liveTake(db,run,now);
+  if (!current || run.origin!==origin) {
     stop(db,run.id);
     return {skip:true};
   }
@@ -201,27 +207,62 @@ function claimJob(db,now,origin,only) {
   const claim=token();
   db.prepare(`UPDATE approval_mail_jobs SET due=?,claim=?,started=coalesce(started,?),attempts=attempts+1
      WHERE run=? AND kind=?`).run(now+60000,claim,now,run.id,job.kind);
-  return {run,job,claim,review:current.review};
+  return {run,job,claim,review:current.review,required,customer};
+}
+
+function liveTake(db,run,now=Date.now()) {
+  const current=db.prepare(`SELECT t.review,t.expires,t.decision,CASE WHEN ? IS NULL THEN a.email ELSE m.email END AS email
+    FROM takes t JOIN spots s ON s.id=t.spot AND s.version=t.version JOIN stations a ON a.id=s.station
+    LEFT JOIN members m ON m.id=? AND m.station=s.station WHERE t.id=? AND s.station=? AND s.id=?`)
+    .get(run.member,run.member,run.take,run.station,run.spot);
+  if (run.stopped || run.expires<=now || !current?.review || digest(current.review)!==run.link ||
+    current.expires!==run.expires || address(current.email)!==run.producer || isExpired(db,run.station,now)) return;
+  return current;
+}
+
+function redeem(db,work) {
+  const {run,job,claim,customer,required}=work;
+  // Recheck the operator and link before releasing the address. Marking
+  // redemption durably prevents duplicate delivery on service restart.
+  const fresh=db.prepare('SELECT * FROM approval_mail WHERE id=?').get(run.id);
+  if (!fresh || (customer && fresh.muted) || liveTake(db,fresh)?.decision!==required) return false;
+  return db.prepare(`UPDATE approval_mail_jobs SET status='unconfirmed'
+    WHERE run=? AND kind=? AND claim=? AND status='queued'`).run(run.id,job.kind,claim).changes===1;
 }
 
 export async function dispatchApprovalMail({db,origin,sendApprovalMail,only=null,now=Date.now()}) {
-  if (!sendApprovalMail) return false;
-  const work=transaction(db,()=>claimJob(db,now,origin,only));
+  if (!sendApprovalMail || (sendApprovalMail.ready && !await sendApprovalMail.ready())) return false;
+  const work=transaction(db,()=>claimJob(db,now,origin,only,sendApprovalMail.channel || 'resend'));
   if (!work) return false;
   if (work.skip) return true;
   const {run,job,claim,review}=work;
   let status='sent';
   try {
-    await sendApprovalMail({...approvalMessage(run,job.kind,review),idempotencyKey:'radio-'+run.id+'-'+job.kind});
+    if (run.channel==='suite') {
+      const {brand,title,slogan,theme,expires,spot}=run;
+      const delivery={brand,title,slogan,theme,expires,spot,kind:job.kind,
+        to:work.customer?run.recipient:run.producer,review:work.customer?review:''};
+      await sendApprovalMail(delivery,()=>transaction(db,()=>redeem(db,work)));
+    } else {
+      await sendApprovalMail({...approvalMessage(run,job.kind,review),idempotencyKey:'radio-'+run.id+'-'+job.kind});
+    }
   } catch (err) {
-    status=err?.temporary===false || job.attempts>=3 ? 'failed':'queued';
+    status=err?.uncertain?'unconfirmed':err?.temporary===false || job.attempts>=3 ? 'failed':'queued';
   }
   transaction(db,()=>{
     const retry=now+([1,5,30][job.attempts] || 30)*60000;
     const success=db.prepare(`UPDATE approval_mail_jobs SET status=?,due=?,sent=?,claim=NULL
-      WHERE run=? AND kind=? AND claim=? AND status='queued'`)
+      WHERE run=? AND kind=? AND claim=? AND status IN ('queued','unconfirmed')`)
       .run(status,retry,status==='sent'?now:null,run.id,job.kind,claim);
-    if (success.changes && job.kind==='invite' && status==='sent' && run.reminder) {
+    if (!success.changes || job.kind!=='invite' || status!=='sent') return;
+    // The client may have decided, unsubscribed or had the link revoked
+    // between Suite receiving the ticket and confirming acceptance.
+    const fresh=db.prepare('SELECT * FROM approval_mail WHERE id=?').get(run.id);
+    if (!fresh || fresh.muted) return;
+    const current=liveTake(db,fresh,now);
+    if (!current) return;
+    if (current.decision==='approved' && fresh.delivery) enqueue(db,run.id,'delivery',now);
+    else if (!current.decision && run.reminder) {
       const due=now+run.reminder*day;
       if (due<run.expires) enqueue(db,run.id,'reminder',due);
     }
@@ -268,10 +309,11 @@ export function approvalMailPanel(db,spot,take,current,enabled,contact) {
     const label={invite:'Review',reminder:'Reminder',approved:'Producer update',changes:'Producer update',delivery:'Download link'};
     const log=jobs.filter(j=>j.status!=='stopped').map(j=>{
       const state=j.status==='sent'?'sent · '+local(j.sent):j.status==='failed'?'could not be sent':
-        j.attempts?'waiting to retry':j.kind==='reminder'?'scheduled for '+local(j.due):'queued';
+        j.status==='unconfirmed'?'delivery unconfirmed · check before resending':j.attempts?'waiting to retry':j.kind==='reminder'?'scheduled for '+local(j.due):'queued';
       return `<li>${label[j.kind]} ${state}</li>`;
     }).join('');
-    const note=run.stopped?'Emails stopped for this review.':!enabled?'Studio email is paused. Share the link manually.':
+    const paused=!enabled || (enabled==='suite')!==(run.channel==='suite');
+    const note=run.stopped?'Emails stopped for this review.':paused?'Studio email is paused. Share the link manually.':
       jobs.some(j=>j.status==='failed')?'Check the status above. You can share the private link manually.':
       run.muted?'The client turned off follow-up emails.':'';
     const stopButton=!run.stopped && (jobs.some(j=>j.status==='queued') ||
@@ -293,6 +335,7 @@ export function approvalMailPanel(db,spot,take,current,enabled,contact) {
   return `<form class="mail-invite" method="post" action="${path}">
     ${current}<input type="hidden" name="request_id" value="${token()}">
     <input type="hidden" name="review" value="${active}">
+    ${enabled==='suite'?'<input type="hidden" name="channel" value="suite"><small>Smart 1 Suite sends these emails through EDISON and may create a contact for each recipient.</small>':''}
     <label>Client email<input type="email" name="email" autocomplete="off" placeholder="client@example.com"
       value="${esc(address(contact))}" maxlength="254" required></label>
     <small>By default, you’ll get their decision and they’ll get a download link after approval.</small>

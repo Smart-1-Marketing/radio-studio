@@ -6,7 +6,7 @@ import { countWords, normalizeForSpeech, WORDS_PER_SECOND } from './speech.js';
 async function chatJSON(system, user, { maxTokens = 1800 } = {}) {
   if (!config.openai.key) throw new Error('OpenAI key is not set. Add OPENAI_API_KEY.');
   const res = await fetch(`${config.openai.base}/chat/completions`, {
-    method: 'POST',
+    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(60000),
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${config.openai.key}`
@@ -23,8 +23,8 @@ async function chatJSON(system, user, { maxTokens = 1800 } = {}) {
     })
   });
   if (!res.ok) {
-    const body = await res.text();
-    throw new Error(`OpenAI ${res.status}: ${body.slice(0, 300)}`);
+    await res.body?.cancel();
+    throw new Error(`OpenAI request failed (${res.status}).`);
   }
   const data = await res.json();
   const text = data.choices?.[0]?.message?.content || '{}';
