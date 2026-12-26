@@ -1,3 +1,5 @@
+import { loudnessPanel } from './loudness.js';
+import { mixPanel } from './mix.js';
 import { baseName, initHandoff, registerExports, handoffPanel, reviewPage, previousFeedback } from './handoff.js';
 import { savedAudioTools } from './audio-view.js';
 import express from 'express';
@@ -131,12 +133,15 @@ export function audioPanel(db,spot,origin,canRender,expired=false) {
   const take = db.prepare('SELECT id,review,expires,decision,note FROM takes WHERE spot=?').get(spot.id);
   const current = controls(spot,take);
   const path = '/spots/'+spot.id;
+  const blend = take && db.prepare('SELECT s.id FROM mixed_recordings m LEFT JOIN takes t ON t.id=m.source LEFT JOIN spots s ON s.id=t.spot AND s.station=? WHERE m.take=?').get(spot.station,take.id);
   const panel = take ? handoffPanel(db,spot,take,origin,current,expired) : '';
   const player = take ? `<audio aria-label="Saved recording" controls preload="metadata" src="${path}/audio?take=${encodeURIComponent(take.id)}"></audio>
-    <a href="${path}/audio?download=1&amp;take=${encodeURIComponent(take.id)}" download>Download recording</a>${savedAudioTools(spot,take)}` : '';
+    <a href="${path}/audio?download=1&amp;take=${encodeURIComponent(take.id)}" download>Download recording</a>${savedAudioTools(spot,take)}${loudnessPanel(spot,take)}` : '';
   if (expired) return {feedback:take,audio:take ? `<section id="recording"><h2>Recording</h2>${player}</section>` : '',clientPanel:panel};
   return {sourceNote:take?.decision?'':previousFeedback(db,spot),feedback:take,clientPanel:panel,audio:`<section id="recording"><h2>${take?'Saved recording':'Record your spot'}</h2>
     ${player}
+    ${blend?`<p class="notice">Music mix${blend.id?` · <a href="/spots/${blend.id}#recording">Open original voice</a>`:''}</p>`:''}
+    ${take && !blend && !db.prepare('SELECT 1 FROM snap_receipts WHERE take=?').get(take.id) ? mixPanel(spot,take) : ''}
     ${take ? `<form method="post" action="${path}/versions">${versionFields(spot)}
       <button>Record a new version</button>
       <small>Keep this take and record another with the same script.</small></form>` : ''}

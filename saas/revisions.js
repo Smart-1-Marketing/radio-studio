@@ -98,6 +98,17 @@ export function revisionPanel(db, spot, expired = false) {
 
 // All reads and writes run under the same write lock. A second submission of a
 // fork form reopens that exact draft, even if the original has changed since.
+export function createEdition(db,spot,fields,requestId,fingerprint) {
+  const original = db.prepare('SELECT original FROM spot_versions WHERE spot=?').get(spot.id)?.original ?? spot.id;
+  const edition = db.prepare('SELECT COALESCE(MAX(edition),1)+1 AS next FROM spot_versions WHERE original=?').get(original).next;
+  const draft = {...spot,...fields};
+  const id = db.prepare('INSERT INTO spots(station,client,title,brief,script,target) VALUES (?,?,?,?,?,?)')
+    .run(spot.station,spot.client,draft.title,draft.brief,draft.script,draft.target).lastInsertRowid;
+  db.prepare('INSERT INTO spot_versions(spot,source,original,edition,request_id,fingerprint) VALUES (?,?,?,?,?,?)')
+    .run(id,spot.id,original,edition,requestId,fingerprint);
+  return id;
+}
+
 function saveEdit(db, req, action, fields) {
   const {snapshot:expected, request_id:requestId} = req.body;
   if (typeof requestId !== 'string' || !/^[0-9a-f]{64}$/.test(requestId) ||
@@ -118,14 +129,7 @@ function saveEdit(db, req, action, fields) {
 
     const recorded = db.prepare('SELECT 1 FROM takes WHERE spot=?').get(spot.id);
     if (action === 'fork' || recorded) {
-      const original = db.prepare('SELECT original FROM spot_versions WHERE spot=?').get(spot.id)?.original ?? spot.id;
-      const edition = db.prepare('SELECT COALESCE(MAX(edition),1)+1 AS next FROM spot_versions WHERE original=?').get(original).next;
-      const draft = {...spot,...fields};
-      const id = db.prepare('INSERT INTO spots(station,client,title,brief,script,target) VALUES (?,?,?,?,?,?)')
-        .run(spot.station,spot.client,draft.title,draft.brief,draft.script,draft.target).lastInsertRowid;
-      db.prepare('INSERT INTO spot_versions(spot,source,original,edition,request_id,fingerprint) VALUES (?,?,?,?,?,?)')
-        .run(id,spot.id,original,edition,requestId,fingerprint);
-      return id;
+      return createEdition(db,spot,fields,requestId,fingerprint);
     }
     if (action === 'details') {
       db.prepare('UPDATE spots SET title=?,brief=?,target=?,version=version+1 WHERE station=? AND id=?')
