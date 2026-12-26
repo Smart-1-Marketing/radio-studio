@@ -1,0 +1,72 @@
+/* Edison Voice uses the same layout and type as the station workspace. */
+.ev { overflow-wrap:anywhere; }
+.ev p,.ev small,.ev-entry { color:var(--muted); }
+.ev small { display:block; margin-top:.55rem; }
+.ev audio { width:100%; display:block; margin-block:.8rem; }
+.ev label { margin:1rem 0; }
+.ev details > summary { min-height:2rem; color:#254a65; }
+.ev .ev-check { display:flex; align-items:flex-start; gap:.65rem; font-weight:600; }
+.ev .ev-check input { flex:0 0 1.18rem; width:1.18rem; height:1.18rem; margin:.1rem 0 0; accent-color:#155a4a; }
+.ev-entry { font-size:.91rem; }
+.ev-entry a { font-weight:750; }
+.ev-heading,.ev-line,.ev-person { display:flex; align-items:center; justify-content:space-between; gap:.8rem; flex-wrap:wrap; }
+.ev-heading h1 { margin-bottom:.25rem; }
+.ev-header { display:grid; grid-template-columns:1.2fr 1fr; padding:0; overflow:hidden; }
+.ev-hero,.ev-invite { min-width:0; padding:clamp(1.2rem,4vw,3rem); }
+.ev-hero { background:linear-gradient(115deg,#071728 16%,#091c32dd 73%,#0a1624bf),#132f41 url('/assets/studio.webp') center /cover; color:white; }
+.ev-hero .eyebrow { color:var(--mint); }
+.ev-hero h2 { font-size:clamp(1.8rem,3.3vw,2.55rem); line-height:1.13; text-wrap:balance; }
+.ev-hero p { color:#e1ebf5; }
+.ev-hero ol { list-style:none; padding:0; margin:1.5rem 0; counter-reset:voice; }
+.ev-hero li { display:flex; gap:.72rem; align-items:center; margin:.95rem 0; font-size:.95rem; font-weight:650; counter-increment:voice; }
+.ev-hero li::before { content:counter(voice); background:#94ecc51f; color:#a4ffdc; border:1px solid #baffdd38; border-radius:50%; display:grid; place-items:center; width:1.75rem; height:1.75rem; flex:none; font-size:.83rem; }
+.ev .ev-hero summary { color:var(--mint); font-size:.92rem; }
+.ev-invite { align-self:center; }
+.ev-invite details { margin:1rem 0; }
+.ev-invite .button,.ev-phone form button { width:100%; }
+.ev-list h2 span { color:var(--muted); font-size:1rem; margin-left:.35rem; }
+.ev-list ul { padding:0; margin:0; list-style:none; }
+.ev-list p { margin-bottom:.25rem; }
+.ev-row { display:grid; grid-template-columns:1.05fr .92fr 1fr; gap:1rem; border-top:1px solid var(--line); padding-block:1rem; align-items:start; }
+.ev-row:last-child { padding-bottom:0; }
+.ev-person { justify-content:flex-start; flex-wrap:nowrap; }
+.ev-person .ui-icon { width:2.7rem; height:2.7rem; padding:.65rem; flex:none; background:#eaf0f4; border-radius:.8rem; }
+.ev-person a,.ev-controls { font-size:.92rem; }
+.ev-chip { display:inline-block; border-radius:2rem; padding:.28rem .7rem; background:#eef1f5; font-size:.82rem; }
+.ev-chip.ev-active { background:#d2f4e7; color:#0c573f; }
+.ev-chip.ev-accepted,.ev-chip.ev-preview { background:#ffeedb; color:#873813; }
+.ev-controls details { margin-top:0; }
+.ev-controls a + details { margin-top:.75rem; }
+.ev-controls details[open] { padding-bottom:.5rem; }
+.ev-controls form { margin-top:.8rem; }
+.ev-phone { max-width:41rem; margin:0 auto; }
+.ev-phone .eyebrow { margin:.8rem 0 .2rem; }
+.ev-phone h2 { margin-bottom:.15rem; }
+.ev-phone h2 + p { margin-top:.25rem; }
+#ev-status { color:#155f49; margin-top:0; font-weight:750; }
+#ev-message,#ev-result { margin:.85rem 0; font-size:.94rem; }
+#ev-result:not(:empty) { border-radius:.65rem; padding:.8rem; background:#eef2f7; color:#20415c; }
+.ev-console { border-radius:1rem; background:#0f253a; color:white; padding:1.15rem; }
+.ev-line { font-size:.84rem; color:#e3eef7; }
+.ev-line b { color:var(--mint); }
+#ev-read { white-space:pre-line; margin-top:.85rem; max-height:min(37vh,20rem); overflow:auto; font-size:1.06rem; line-height:1.6; scrollbar-color:#82c4bd #263c52; padding-right:.55rem; }
+#ev-time { font-variant-numeric:tabular-nums; }
+#ev-level { display:block; width:100%; margin:.85rem 0; height:.8rem; accent-color:var(--mint); }
+#ev-stop { margin-top:1.25rem; border-top:1px solid var(--line); padding-top:.75rem; }
+#ev-stop summary { color:#963f32; }
+#ev-manage { margin-top:1rem; }
+@media(max-width:760px) {
+  .ev-header { grid-template-columns:1fr; }
+  .ev-hero li { margin:.75rem 0; }
+  .ev-hero ol { margin:1rem 0; }
+  .ev-row { grid-template-columns:1fr; gap:.8rem; }
+  .ev-controls { margin-left:0; }
+  .ev-controls a + details { margin-top:.5rem; }
+  .ev-controls form button { width:100%; }
+}
+@media(max-width:480px) {
+  .ev-console { padding:.93rem; }
+  .ev-line { gap:.6rem; font-size:.8rem; }
+  #ev-record { width:100%; }
+  #ev-read { font-size:1rem; }
+}

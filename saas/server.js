@@ -1,4 +1,6 @@
 import 'dotenv/config';
+import { createDirector, stockVoices } from './director.js';
+import { createEdisonVoice } from './edison-voice.js';
 import { openDatabase, issueInvite } from './db.js';
 import { createResetSender, initRecovery, ownerRescue } from './recovery.js';
 import { initTeam } from './team.js';
@@ -40,13 +42,17 @@ if (process.argv[2] === 'check-billing') {
     throw new Error('Set RADIO_SAAS_URL to the public HTTPS origin.');
   const researchBusiness = createResearchProvider({key:process.env.OPENAI_API_KEY,model:process.env.RADIO_SAAS_RESEARCH_MODEL});
   const writeScripts = process.env.OPENAI_API_KEY ? (await import('../src/services/openai.js')).writeScripts : null;
+  const director=createDirector({key:process.env.OPENAI_API_KEY,model:process.env.RADIO_SAAS_DIRECTOR_MODEL});
+  const voices=stockVoices(process.env);
   let renderVoice;
   if (process.env.ELEVENLABS_API_KEY && process.env.RADIO_SAAS_VOICE_ID) {
     const { renderAudio } = await import('../src/services/elevenlabs.js');
     const { normalizeForSpeech } = await import('../src/services/speech.js');
-    renderVoice = script => renderAudio({voiceId:process.env.RADIO_SAAS_VOICE_ID, script:normalizeForSpeech(script).spoken});
+    renderVoice = (script,read='natural') => renderAudio({voiceId:voices[read],
+      energy:read==='upbeat'?'energetic':read==='warm'?'laid_back':'conversational',
+      script:normalizeForSpeech(script).spoken});
   }
   const billing = startBilling();
   if (billing?.live && url.protocol!=='https:') throw new Error('Live billing requires an HTTPS origin.');
-  createApp({db,billing,origin:url.origin,researchBusiness,writeScripts,renderVoice,sendReset:createResetSender()}).listen(port, () => console.log('Radio Studio workspace at ' + url.origin));
+  createApp({db,billing,director,stockReads:Object.keys(voices),edisonVoice:createEdisonVoice(),origin:url.origin,researchBusiness,writeScripts,renderVoice,sendReset:createResetSender()}).listen(port, () => console.log('Radio Studio workspace at ' + url.origin));
 }

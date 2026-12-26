@@ -47,8 +47,12 @@ export function isExpired(db,station,now=Date.now()) {
 }
 
 export function audioBytes(db,station,exceptSpot=null) {
-  return db.prepare(`SELECT COALESCE(sum(length(audio)),0) AS used FROM takes
+  const saved=db.prepare(`SELECT COALESCE(sum(length(audio)),0) AS used FROM takes
     JOIN spots ON spots.id=takes.spot WHERE station=? AND spot IS NOT ?`).get(station,exceptSpot).used;
+  // Short private previews use the same space until approved or retired.
+  if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='edison_voices'").get()) return saved;
+  return saved+db.prepare(`SELECT COALESCE(sum(length(preview)),0) AS used
+    FROM edison_voices WHERE station=? AND preview IS NOT NULL`).get(station).used;
 }
 // One pilot volume is shared by all stations. Leave room for the SQLite
 // write-ahead log, checkpoint and non-audio work even below individual limits.

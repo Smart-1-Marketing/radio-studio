@@ -173,6 +173,7 @@ function clientProfile(station,client,spots) {
     <label>What should listeners know?<textarea name="brief" rows="3" maxlength="4000" required>${esc(client.brief_notes)}</textarea></label>
     <button>Create draft</button></form></details>`;
   return page(client.name,`<div class="client-studio"><a class="cl-back" href="/clients">${icon('back')} All clients</a>
+    <a class="cl-back" href="/voices?client=${client.id}">Edison Voice ${icon('mic',15)}</a>
     <a class="cl-back" href="/approvals?client=${client.id}">Approvals ${icon('arrow')}</a>
     <a class="cl-back cl-jump" href="#brand">Brand defaults ${icon('down')}</a>
     <div class="cl-banner">

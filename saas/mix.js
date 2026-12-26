@@ -1,3 +1,4 @@
+import { beds } from './direction.js';
 import { icon } from './icons.js';
 
 export function mixPanel(spot,take) {
@@ -7,7 +8,9 @@ export function mixPanel(spot,take) {
     <summary>${icon('sound',18)} Add background music</summary>
     <p>Choose music you have permission to use in this commercial. We’ll loop it, fade the edges and lower it under your voice.</p>
     <fieldset>
-      <label class="mix-source">Choose music
+      <div class="mix-beds" role="group" aria-label="Studio music">${Object.entries(beds).map(([key,title])=>
+        `<button type="button" data-bed="${key}" aria-pressed="false"${spot.direction?.bed===key?' data-best':''}>${icon('sound',16)} ${title}${spot.direction?.bed===key?' · Pick':''}</button>`).join('')}</div>
+      <label class="mix-source">Or upload your music
         <input id="mix-file" type="file" accept=".wav,.mp3,audio/wav,audio/mpeg" aria-describedby="mix-limits"></label>
       <small id="mix-limits">PCM WAV or MP3 · Up to 32 MiB and 3 minutes. Only the finished mix is sent when you save.</small>
       <div id="mix-work" hidden>

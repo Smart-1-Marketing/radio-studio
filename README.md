@@ -203,6 +203,16 @@ An on-device TextRank algorithm suggests up to three distinct excerpts. Review t
 
 With `OPENAI_API_KEY` on the workspace service, **Search the web** sends only an explicitly submitted public business name and location or public domain to the OpenAI Responses API. It uses web search and requires source citations. Verify names, location and each source before using a claim. Set `RADIO_SAAS_RESEARCH_MODEL` to override the default `gpt-4.1-mini`. Each search attempt consumes one shared AI writing batch, including provider failures. Pasted text and private client contacts are never sent automatically.
 
+### Commercial Director and Edison Voice
+
+In **New spot**, use a saved client, a public business website, or a name and an offer. Open **Commercial Director** to compare three directions. Check the source facts, choose a script and audition the suggested instrumental. Use the prompt for changes such as “Make it funnier, 15 seconds, female voice.” **Advanced options** lets you set length, voice and music. Your selection carries into the studio. Use **Undo** before editing to get the earlier draft back.
+
+The standard suggestions and website lookup require no AI credits. **Write three with AI** is enabled by `OPENAI_API_KEY` and uses one shared writing attempt, including failures. Set `RADIO_SAAS_DIRECTOR_MODEL` to override `gpt-4.1-mini`. Each submission sends only the business name, selected copy, brief, CTA, creative direction, required wording and target timing. Review every claim and read time. A stock voice requires a configured licensed voice. Optional `RADIO_SAAS_FEMALE_VOICE_ID` and `RADIO_SAAS_MALE_VOICE_ID` let operators supply additional licensed voices. A casting suggestion alone never enables a provider voice.
+
+**Edison Voice** is the client-specific library for reusable AI narration. Owners invite speakers, who give explicit permission and approve a private preview before the owner activates their voice. Use the library for practice without a provider. Enable private cloning separately with `RADIO_SAAS_EDISON_VOICE=1` and `ELEVENLABS_API_KEY`. Smart 1 Snap remains the separate option for recording one commercial.
+
+Three original 32-second instrumental beds are included for audition and use in the mixer. Choose **Add background music** on a saved studio take, preview the mix and save as a separate version. You can also supply your own licensed bed.
+
 ### Keeping a draft while comparing scripts
 
 With browser session storage available, **New spot** restores all four styles, their openings, edits and selected client facts for 30 minutes in the same tab and sign-in. Return to the same starting page, either **New spot** or the individual client. **Save spot and open studio** saves only the selected script to the workspace. Unselected alternatives stay local and clear on successful save.
