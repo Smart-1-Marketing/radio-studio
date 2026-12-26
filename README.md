@@ -197,7 +197,9 @@ See [Stripe setup and payment verification](saas/BILLING.md) before enabling pay
 
 ### Business research
 
-In **New spot → Find business facts**, paste public website text or start from saved business facts. An on-device TextRank algorithm suggests up to three distinct excerpts. Review the terms and select what belongs in the brief. Applying suggestions preserves manual script edits and can be undone. This works without an API key or allowance.
+In **New spot → Find business facts**, enter the business website and choose **Find facts**. The browser sends only the hostname. The server reads one public HTTPS homepage without cookies, credentials, paths or search parameters. It accepts up to 1 MiB of HTML over public IPv4, checks a redirect between the bare and www domains, and returns up to 12,000 characters of text with a source link. A workspace can request ten pages per minute. Use **Paste text** for sites that require JavaScript or block automated requests. Saved client facts open here automatically.
+
+An on-device TextRank algorithm suggests up to three distinct excerpts. Review the terms and select what belongs in the brief. Applying suggestions preserves manual script edits and can be undone. This works without an API key or allowance.
 
 With `OPENAI_API_KEY` on the workspace service, **Search the web** sends only an explicitly submitted public business name and location or public domain to the OpenAI Responses API. It uses web search and requires source citations. Verify names, location and each source before using a claim. Set `RADIO_SAAS_RESEARCH_MODEL` to override the default `gpt-4.1-mini`. Each search attempt consumes one shared AI writing batch, including provider failures. Pasted text and private client contacts are never sent automatically.
 

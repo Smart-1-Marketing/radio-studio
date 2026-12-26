@@ -5,7 +5,7 @@ import { reserveUsage, isExpired } from './plans.js';
 const day=86400000;
 const endpoint='https://api.openai.com/v1/responses';
 
-// The station server never opens the supplied address. Send only its public
+// The AI search path never opens the supplied address. Send only its public
 // hostname to web search, discarding path, query, fragments and tracking IDs.
 function publicSite(raw) {
   try {
