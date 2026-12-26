@@ -443,7 +443,7 @@ function installLibrary(app,db,origin,provider) {
     res.send(page('Invite a speaker',`<section class="ev">
       <p class="eyebrow">Edison Voice · ${esc(company.name)}</p>
       <h2>Send only to ${esc(speaker.trim())}</h2>
-      <p>This private link offers the choice to create an AI voice for ${esc(company.name)} for ${days} days. Anyone with the link can start. Share it directly with the speaker.</p>
+      <p>This private link offers the choice to create an AI voice for ${esc(company.name)} for ${Number(days)} days. Anyone with the link can start. Share it directly with the speaker.</p>
       <label>Invitation link<input id="review-link" readonly value="${esc(url)}"></label>
       <div class="share-actions">
         <button id="copy-link" data-label="Voice invitation">Copy link</button>
