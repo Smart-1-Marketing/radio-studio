@@ -1,3 +1,5 @@
+import { reusableFacts, combinedNotes } from './client-facts.js';
+import { websiteHost } from './homepage.js';
 import { readFileSync } from 'node:fs';
 import { WORDS_PER_SECOND } from '../src/services/speech.js';
 import { digest, token, transaction } from './db.js';
@@ -117,7 +119,7 @@ function renderStart(station,clients=[],trial=false,selected=null,draftKey='',we
   const profile = clients.find(c=>c.id===selected);
   const heading = demo ? 'Try a radio spot' : 'Create a commercial';
   const saved = clients.map(c => `<option value="${c.id}"${c===profile?' selected':''}
-    data-notes="${esc(c.brief_notes)}" data-cta="${esc(c.cta)}" data-tone="${esc(c.tone)}"
+    data-notes="${esc(c.brief_notes)}" data-website="${esc(c.website)}" data-cta="${esc(c.cta)}" data-tone="${esc(c.tone)}"
     data-target="${esc(c.target)}" data-pronunciation="${esc(c.pronunciation)}" data-disclaimer="${esc(c.disclaimer)}">${esc(c.name)}</option>`).join('');
   const styles = Object.entries(tones).map(([key,label])=>`<label>
     <input type="radio" name="tone" value="${key}"${key===(profile?.tone || 'conversational')?' checked':''}>
@@ -156,10 +158,21 @@ function renderStart(station,clients=[],trial=false,selected=null,draftKey='',we
         <label id="start-name">Business name
           <input name="advertiser" maxlength="120" placeholder="Juniper Coffee">
         </label>
+        ${demo?'':`<div id="reuse-suggestion" hidden>
+          <span><b></b> is already in Clients.</span>
+          <button type="button" class="link">Use saved client ${icon('arrow')}</button>
+        </div>`}
         <div class="start-offer"><label for="start-offer">What should listeners know? <span id="start-extra" class="start-optional" hidden>Optional</span></label>
           <button type="button" class="link" id="promo-open" hidden>${icon('copy')} Paste promo</button></div>
         <textarea id="start-offer" name="offer" maxlength="1500" rows="3" placeholder="An offer, an event or a reason to stop by"></textarea>
-        ${demo?'':'<button type="button" class="link" id="start-notes" hidden>Use saved client brief</button>'}
+        ${demo?'':`<button type="button" class="link" id="start-notes" hidden>Use saved client brief</button>
+          <details id="reuse-facts" hidden>
+            <summary>${commonIcon('folder',17)} <span>Keep for future spots</span></summary>
+            <small aria-live="polite"></small>
+            <input type="hidden" name="keep_facts" disabled>
+            <label class="reuse-site" hidden><input type="checkbox"><span></span></label>
+            <div class="reuse-list"></div>
+          </details>`}
         <label>Call to action <span class="start-optional">Optional</span>
           <input name="cta" maxlength="500" value="${esc(profile?.cta)}" placeholder="Visit us on Oak Street before noon.">
         </label>
@@ -260,7 +273,41 @@ function readForm(body) {
   }
   if (tone==='custom' ? !script : !offer)
     fail(400,tone==='custom'?'Enter your script.':'Tell us what listeners should know.');
-  return {requestId,client,advertiser,offer,cta,tone,script,title,target:Number(target),hook:Number(hook)};
+  const form={requestId,client,advertiser,offer,cta,tone,script,title,target:Number(target),hook:Number(hook)};
+  const raw=field('keep_facts',6000);
+  if (raw) {
+    let keep;
+    try { keep=JSON.parse(raw); } catch { fail(400,'Choose facts from the current brief.'); }
+    const website=keep?.website;
+    const available=new Set(reusableFacts(offer,''));
+    if (!keep || client==='spec' || keep.client!==client || typeof keep.name!=='string' || keep.name.length>120 ||
+        !Array.isArray(keep.facts) || keep.facts.length>80 || keep.facts.some(text=>!available.has(text)) ||
+        new Set(keep.facts).size!==keep.facts.length || combinedNotes('',keep.facts).length>2000 ||
+        typeof website!=='string' || (website && websiteHost(website)!==website))
+      fail(400,'Choose details for this client from the current brief.');
+    form.keep={name:keep.name,facts:keep.facts,website};
+  }
+  return form;
+}
+
+// Merge under the spot write lock. Never overwrite another producer’s
+// edits or silently attach selected facts to a different client.
+function keepClientFacts(db,station,business,form,created) {
+  const {name,facts,website}=form.keep;
+  if (name!==business.name || (form.client==='new' && !created)) return 'changed';
+  const current=db.prepare(`SELECT brief_notes FROM client_profiles WHERE station=? AND client=?`).get(station,business.id)?.brief_notes || '';
+  const allowed=new Set(reusableFacts(form.offer,current));
+  const next=combinedNotes(current,facts.filter(text=>allowed.has(text)));
+  if (next.length>2000) return 'full';
+  const site=db.prepare('SELECT website FROM client_sites WHERE station=? AND client=?').get(station,business.id)?.website;
+  if (website && site && site!==website) return 'changed';
+  if (next!==current || (website && !site)) {
+    db.prepare(`INSERT INTO client_profiles(station,client,contact,brief_notes,revision)
+      VALUES(?,?,'',?,1) ON CONFLICT(station,client) DO UPDATE SET
+      brief_notes=excluded.brief_notes,revision=revision+1`).run(station,business.id,next);
+    if (website && !site) db.prepare('INSERT INTO client_sites(station,client,website) VALUES(?,?,?)').run(station,business.id,website);
+  }
+  return 'saved';
 }
 
 function createSpot(db,station,form) {
@@ -270,13 +317,14 @@ function createSpot(db,station,form) {
     .get(station,form.requestId);
   if (previous) {
     if (previous.fingerprint!==fingerprint) fail(409,'This form already saved a commercial. Reopen it from your library.');
-    return previous.spot;
+    return {spot:previous.spot,profile:db.prepare('SELECT result FROM quickstart_profiles WHERE spot=?').get(previous.spot)?.result};
   }
 
+  let created=false;
   let business = {id:null,name:form.advertiser};
   if (form.client==='new') {
     // A repeat advertiser can share the saved profile. Never replace its notes.
-    db.prepare('INSERT INTO clients(station,name) VALUES (?,?) ON CONFLICT DO NOTHING').run(station,form.advertiser);
+    created=db.prepare('INSERT INTO clients(station,name) VALUES (?,?) ON CONFLICT DO NOTHING').run(station,form.advertiser).changes>0;
     business = db.prepare('SELECT id,name FROM clients WHERE station=? AND name=? COLLATE NOCASE').get(station,form.advertiser);
   } else if (form.client!=='spec') {
     business = db.prepare(`SELECT c.id,c.name,b.disclaimer FROM clients c
@@ -293,7 +341,9 @@ function createSpot(db,station,form) {
     .run(station,business.id,title,brief,script,form.target).lastInsertRowid;
   db.prepare('INSERT INTO quickstart_requests(station,request_id,fingerprint,spot) VALUES (?,?,?,?)')
     .run(station,form.requestId,fingerprint,spot);
-  return spot;
+  const profile=form.keep && keepClientFacts(db,station,business,form,created);
+  if (profile) db.prepare('INSERT INTO quickstart_profiles(spot,result) VALUES(?,?)').run(spot,profile);
+  return {spot,profile};
 }
 
 export function registerDemo(app) {
@@ -307,11 +357,16 @@ export function registerQuickstart(app,{db,researchBusiness}) {
   db.exec(`CREATE TABLE IF NOT EXISTS quickstart_requests(
     station INTEGER NOT NULL REFERENCES stations(id), request_id TEXT NOT NULL, fingerprint TEXT NOT NULL,
     spot INTEGER NOT NULL REFERENCES spots(id), PRIMARY KEY(station,request_id)
+  );
+  CREATE TABLE IF NOT EXISTS quickstart_profiles(
+    spot INTEGER PRIMARY KEY REFERENCES spots(id) ON DELETE CASCADE,
+    result TEXT NOT NULL CHECK(result IN ('saved','changed','full'))
   )`);
   app.get('/start',(req,res)=>{
     if (req.station.expired) return res.redirect(303,'/usage');
-    const clients = db.prepare(`SELECT c.id,c.name,p.brief_notes,b.cta,b.pronunciation,b.disclaimer,b.tone,b.target FROM clients c
+    const clients = db.prepare(`SELECT c.id,c.name,p.brief_notes,w.website,b.cta,b.pronunciation,b.disclaimer,b.tone,b.target FROM clients c
       LEFT JOIN client_profiles p ON p.station=c.station AND p.client=c.id
+      LEFT JOIN client_sites w ON w.station=c.station AND w.client=c.id
       LEFT JOIN client_brands b ON b.station=c.station AND b.client=c.id
       WHERE c.station=? ORDER BY c.name COLLATE NOCASE`).all(req.station.id);
     const trial = req.query.from==='trial' && req.station.role==='owner' && req.station.trialEnds && !clients.length
@@ -324,7 +379,7 @@ export function registerQuickstart(app,{db,researchBusiness}) {
   });
   app.post('/start',(req,res)=>{
     const form = readForm(req.body);
-    const spot = transaction(db,()=>createSpot(db,req.station.id,form));
-    res.redirect(303,'/spots/'+spot);
+    const {spot,profile}=transaction(db,()=>createSpot(db,req.station.id,form));
+    res.redirect(303,'/spots/'+spot+(profile?'?saved=profile':''));
   });
 }

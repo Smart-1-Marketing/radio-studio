@@ -1,0 +1,12 @@
+#spec-client { scroll-margin-top:1rem; }
+#spec-client summary { font-size:.95rem; }
+#spec-client summary svg { margin-right:.2rem; }
+#spec-client form { margin-top:.85rem; }
+#spec-client label { margin-bottom:.75rem; }
+#spec-client label span { color:var(--muted); font-size:.8rem; font-weight:500; }
+#spec-client .alternate { margin-top:1rem; padding-top:.85rem; border-top:1px solid var(--line); }
+#spec-client .alternate button { background:var(--ink); color:#fff; }
+#spec-client .alternate summary { color:#245367; font-size:.88rem; }
+#spec-client .spec-hint { font-size:.86rem; color:var(--muted); margin-bottom:.7rem; }
+#spec-client .spec-warning { font-size:.88rem; color:#863610; font-weight:700; }
+#spec-client .spec-warning:empty { display:none; }

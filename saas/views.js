@@ -1,3 +1,4 @@
+import { clientNameKey } from './spec-client.js';
 import { icon } from './icons.js';
 import { countWords, WORDS_PER_SECOND } from '../src/services/speech.js';
 
@@ -109,6 +110,34 @@ export function rehearsal() {
     </div></dialog>`;
 }
 
+function specClient(spot,clients) {
+  const path='/spots/'+spot.id;
+  const advertiser=spot.advertiser?.length<=120?spot.advertiser:'';
+  const match=advertiser && clients.find(c=>clientNameKey(c.name)===clientNameKey(advertiser));
+  const create=`<form method="post" action="${path}/new-client">
+    <input type="hidden" name="version" value="${spot.version}">
+    <label>Client name<input name="name" required maxlength="120" placeholder="Business or advertiser" value="${match?'':esc(advertiser)}"></label>
+    <label>Main contact <span>Optional</span><input name="contact" maxlength="160" placeholder="Name, email or phone"></label>
+    <button class="button light">${icon('plus',17)} Save to new client</button>
+  </form>`;
+  const existing=`<form method="post" action="${path}/attach">
+    <label>Saved client<select name="client" required>
+      <option value="">Choose a client</option>
+      ${clients.map(c=>`<option value="${c.id}"${match===c?' selected':''}>${esc(c.name)}</option>`).join('')}
+    </select></label>
+    <button class="button light">${icon('folder',17)} Save to client</button>
+  </form>`;
+  return `<section id="spec-client"><details>
+    <summary>${icon('people',17)} Save spec to a client</summary>
+    <p class="spec-hint">Keep this version, its recording and any review links together.</p>
+    ${match?existing:create}
+    ${clients.length?`<details class="alternate">
+      <summary>${match?'Create a different client':'Choose a saved client'}</summary>
+      ${match?create:existing}</details>`:''}
+    <p class="spec-warning" role="status" tabindex="-1"></p>
+  </details></section>`;
+}
+
 export function editor(station,spot,{options,canWrite,clients,audio,revisions,fields,recorded,saved,notice,brand,edition,draftKey,feedback,clientPanel,snap,sourceNote,parentKey,history}) {
   const words = countWords(spot.script);
   const client = clients.find(c=>c.id===spot.client);
@@ -118,7 +147,7 @@ export function editor(station,spot,{options,canWrite,clients,audio,revisions,fi
   const state = done?'Approved':changes?'Changes requested':(feedback?.expires>Date.now() || feedback?.boards?.length)?'In review':
     recorded?'Recorded':spot.script?'Script ready':'Draft';
   const stage = (title,n,ready,anchor)=>`<${anchor?'a href="#'+anchor+'"':'span'} class="step${ready?' complete':''}"><i>${ready?icon('tick',14):n}</i>${title}</${anchor?'a':'span'}>`;
-  const badge = `<p class="production-line">${client?`<a href="/clients/${client.id}">${esc(client.name)}</a>`:'Spec spot'} · Version ${edition} · ${spot.target} seconds</p>`;
+  const badge = `<p class="production-line">${client?`<a href="/clients/${client.id}">${esc(client.name)}</a>`:station.expired?'Spec spot':'<a href="#spec-client">Spec spot</a>'} · Version ${edition} · ${spot.target} seconds</p>`;
   const header = `<a class="bread" href="/">${icon('back',16)} Spot library</a>
     <div class="spot-heading"><div>${badge}<h1>${esc(spot.title)}</h1></div>
       <span class="state${done?' state-approved':changes?' state-changes':recorded?' state-review':''}">${state}</span></div>`;
@@ -147,7 +176,7 @@ export function editor(station,spot,{options,canWrite,clients,audio,revisions,fi
           </div>
           ${sourceNote || ''}
           ${brand?.pronunciation?`<p class="brand-tip">${icon('sound',17)} <strong>Pronunciation</strong> ${esc(brand.pronunciation)}</p>`:''}
-          <form action="${path}/script" id="edit-script" method="post" data-draft="${draftKey}" data-parent="${parentKey}" data-target="${spot.target}">${fields}
+          <form action="${path}/script" id="edit-script" method="post"${client?' data-client':''} data-draft="${draftKey}" data-parent="${parentKey}" data-target="${spot.target}">${fields}
             <input type="hidden" name="version" value="${spot.version}">
             <textarea aria-label="Words to record" id="script-words" placeholder="Write the words you want your listener to hear…" rows="6" maxlength="8000" name="script">${esc(spot.script)}</textarea>
             <div class="timing"><span id="word-count">${words} ${words===1?'word':'words'}</span>
@@ -175,12 +204,10 @@ export function editor(station,spot,{options,canWrite,clients,audio,revisions,fi
       </div>
       <aside class="spot-sidebar">
         <div class="step-line">${stage('Script',1,!!spot.script,'script')}${stage('Voice',2,recorded,'recording')}${stage('Review',3,done,recorded?'client-review':'')}</div>
+        ${!spot.client?specClient(spot,clients):''}
         ${snap}${clientPanel}
         ${history?'<section>'+history+'</section>':''}
         ${revisions}
-        ${!spot.client && clients.length ? `<section><details><summary>Attach this spec spot to a client</summary><form method="post" action="${path}/attach">
-        <label>Client<select name="client">${clients.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></label>
-        <button>Attach spot</button></form></details></section>` : ''}
       </aside>
     </div>${rehearsal()}<script defer src="/editor-tools.js"></script>`,station,{library:true});
 }

@@ -1,3 +1,4 @@
+import { websiteHost } from './homepage.js';
 import { readFileSync } from 'node:fs';
 import { icon } from './icons.js';
 import { transaction } from './db.js';
@@ -30,10 +31,11 @@ function defaults(body,client={}) {
 
 const clientQuery = `
   SELECT c.id,c.name,COALESCE(p.contact,'') AS contact,COALESCE(p.brief_notes,'') AS brief_notes,
-    COALESCE(p.revision,0) AS revision,b.cta,b.pronunciation,b.disclaimer,b.tone,b.target
+    COALESCE(p.revision,0) AS revision,w.website,b.cta,b.pronunciation,b.disclaimer,b.tone,b.target
   FROM clients c
   LEFT JOIN client_profiles p ON p.station=c.station AND p.client=c.id
   LEFT JOIN client_brands b ON b.station=c.station AND b.client=c.id
+  LEFT JOIN client_sites w ON w.station=c.station AND w.client=c.id
   WHERE c.station=? AND c.id=?`;
 
 function monogram(client) {
@@ -52,6 +54,7 @@ function profileFields(client={}) {
         ${Object.entries(tones).map(([key,label])=>option(key,label,client.tone)).join('')}</select></label>
       <label>Length<select name="target"><option value="">Any length</option>
         ${[15,30,60].map(n=>option(n,n+' seconds',client.target)).join('')}</select></label></div>
+      <label>Business website <span>Domain only</span><input name="website" maxlength="512" value="${esc(client.website)}" placeholder="junipercoffee.com" inputmode="url" autocapitalize="none" spellcheck="false"></label>
       <label>Business facts<textarea name="brief_notes" rows="3" maxlength="2000" placeholder="Local favorites, services and things worth mentioning">${esc(client.brief_notes)}</textarea></label>
       <label>Call to action<input name="cta" maxlength="500" value="${esc(client.cta)}" placeholder="Visit our store on Market Street"></label>
       <label>Pronunciation <span>For your team</span><input name="pronunciation" maxlength="300" value="${esc(client.pronunciation)}" placeholder="Beaufort sounds like BOH-furt"></label>
@@ -147,7 +150,7 @@ function commercial(spot,expired) {
 function brandPanel(client,expired) {
   const defaults = [
     ['Style',tones[client.tone]],['Length',client.target && client.target+' seconds'],
-    ['Business facts',client.brief_notes],['Call to action',client.cta],
+    ['Website',client.website],['Business facts',client.brief_notes],['Call to action',client.cta],
     ['Pronunciation',client.pronunciation],['Recurring disclaimer',client.disclaimer]
   ].filter(([,value])=>value);
   return `<section id="brand" class="cl-brand">
@@ -198,6 +201,10 @@ export function registerClientRoutes(app, db) {
     brief_notes TEXT NOT NULL, revision INTEGER NOT NULL,
     PRIMARY KEY(station,client), FOREIGN KEY(station,client) REFERENCES clients(station,id)
   )`);
+  db.exec(`CREATE TABLE IF NOT EXISTS client_sites(
+    station INTEGER NOT NULL,client INTEGER NOT NULL,website TEXT NOT NULL,
+    PRIMARY KEY(station,client),FOREIGN KEY(station,client) REFERENCES clients(station,id) ON DELETE CASCADE
+  )`);
   // Keep the original profile shape compatible with earlier workspace data.
   db.exec(`CREATE TABLE IF NOT EXISTS client_brands(
     station INTEGER NOT NULL, client INTEGER NOT NULL,
@@ -216,6 +223,14 @@ export function registerClientRoutes(app, db) {
   function save(station,client,body) {
     saveProfile.run(station,client.id,field(body,'contact',160),field(body,'brief_notes',2000));
     saveBrand.run(station,client.id,...defaults(body,client));
+    if (Object.hasOwn(body,'website')) {
+      const input=field(body,'website',512);
+      const website=websiteHost(input);
+      if (input && !website) fail(400,'Use a public business website, such as example.com.');
+      if (website) db.prepare(`INSERT INTO client_sites(station,client,website) VALUES (?,?,?)
+        ON CONFLICT(station,client) DO UPDATE SET website=excluded.website`).run(station,client.id,website);
+      else db.prepare('DELETE FROM client_sites WHERE station=? AND client=?').run(station,client.id);
+    }
   }
   const getClient = db.prepare(clientQuery);
   registerClientImport(app,db,save);
