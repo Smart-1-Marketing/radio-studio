@@ -234,6 +234,11 @@ test('item access stays scoped to the board, client and current version on every
   await closed(b.item(tea).replace(b.path,a.path));
   await closed(a.item(coffee).replace(a.path,b.path));
   assert.equal((await get('/listen/'+token())).status,404);
+  for (const url of [a.path+'%22%3E', a.item(coffee)+'%22%3E', a.path+'%22%3E/1']) {
+    const response=await get(url);
+    assert.equal(response.status,404);
+    assert.doesNotMatch(await response.text(),/href="\/listen\//);
+  }
   db.prepare('UPDATE spots SET client=? WHERE id=?').run(other,coffee.spot);
   await closed(a.item(coffee));
   assert.equal((await get(a.path)).status,404);

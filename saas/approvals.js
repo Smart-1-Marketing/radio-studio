@@ -60,11 +60,11 @@ export function publicApprovals(app,db,{sendAudio,decideReview}) {
   app.get(route,(req,res)=>{
     const rows=list.all(req.params.key,Date.now());
     if (!rows.length) fail(404,closed);
-    res.send(listeningRoom(db,rows,'/listen/'+req.params.key));
+    res.send(listeningRoom(db,rows,'/listen/'+encodeURIComponent(req.params.key)));
   });
   app.get(route+'/:item',(req,res)=>{
     const row=item(req);
-    const root='/listen/'+req.params.key;
+    const root='/listen/'+encodeURIComponent(req.params.key);
     const back=`<a class="ap-back" href="${root}">${icon('back')} All commercials</a>`;
     const next=row.decision && list.all(req.params.key,Date.now()).find(r=>!r.decision);
     const onward=!row.decision?'':next?
@@ -79,7 +79,7 @@ export function publicApprovals(app,db,{sendAudio,decideReview}) {
   });
   app.post(route+'/:item',(req,res)=>{
     decideReview(db,req.body,()=>item(req));
-    res.redirect(303,'/listen/'+req.params.key+'/'+req.params.item);
+    res.redirect(303,'/listen/'+encodeURIComponent(req.params.key)+'/'+encodeURIComponent(req.params.item));
   });
 }
 
