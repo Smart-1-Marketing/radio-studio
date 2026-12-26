@@ -43,7 +43,7 @@ export function registerLibrary(app,db) {
     FROM spots s
     LEFT JOIN clients c ON c.station=s.station AND c.id=s.client
     LEFT JOIN snap_requests r ON r.spot=s.id
-    LEFT JOIN takes t ON t.spot=s.id AND t.version=s.version
+    LEFT JOIN take_status t ON t.spot=s.id AND t.version=s.version
     LEFT JOIN spot_versions v ON v.spot=s.id
     LEFT JOIN spot_activity a ON a.spot=s.id
     LEFT JOIN spot_organization o ON o.spot=s.id

@@ -223,6 +223,14 @@ Listen to the take and choose **Create review link**. Copy the link, scan its QR
 
 Reviewers can attach playback times to comments. A name is optional and self-reported. This records a decision by a link holder without verifying identity. Closing a link keeps the decision. A new link for approved audio keeps the approval. Restarting review after a change request on the same take replaces that feedback, so start a new version to preserve it. **Download delivery ZIP** packages the exact approved audio, script and approval record for the studio. The client link downloads the approved audio only.
 
+### Approvals and station branding
+
+Use **Approvals** to filter by client or decision, find feedback, and open a recording. Choose one client and select up to ten saved recordings for a single private link. Clients can listen, read each script, request changes with a playback time, and download approved recordings. The first decision on a take applies to all its links. A new version stays private until you share it. Use **Revise with feedback** to preserve a change request. Restarting an individual review removes that take from existing collections.
+
+Collection links expire seven days after creation. Use **Manage collection links** to copy, preview or close one. Each link closes independently, including any previously created individual review links. Archiving only hides a spot from your library and selection list. To withdraw access, close all links for the recording. A paused workspace can still close links.
+
+In the account menu, workspace owners can open **Station branding**, set a display name, choose a color and see a preview. Optional settings include a tagline and a PNG or JPEG logo. The browser resizes the image and the server validates it and strips metadata. Saving updates existing and new collection, individual review and Snap pages. Recording consent still names the workspace. Restoring Radio Studio branding keeps all approvals and recordings.
+
 ### Music and loudness
 
 Open a saved studio voice take and choose **Add background music**. Choose a WAV or MP3 you have licensed for this commercial (up to 32 MiB and three minutes). Your browser adjusts the level under speech, loops and fades the music, and fills shortfalls up to three seconds. Compare the voice and mix, then download locally or save as a new version for approval. Advanced options cover the starting point, levels, fade and filling the slot. Only the finished WAV is uploaded on save. Both versions count toward storage. The mix renderer supports up to 90 seconds and folds large stereo mixes to mono to fit the 12 MiB limit. Snap recordings and existing mixes are excluded from this shortcut.

@@ -10,13 +10,13 @@ function field(label, name, type = 'text', attrs = '') {
 }
 function workspaceNav(station,trial,reminder) {
   const initial = esc([...station.name.trim()][0]?.toUpperCase());
-  const destinations = [['/','library','Spot library'],['/clients','people','Clients'],['/team','people','Team'],['/usage','levels','Usage'],
-    ...(station.role==='owner' ? [['/billing','folder','Billing']] : []),['/security','circle','Security']];
+  const destinations = [['/','library','Spot library'],['/clients','people','Clients'],['/approvals','circle','Approvals'],['/team','people','Team'],['/usage','levels','Usage'],
+    ...(station.role==='owner' ? [['/billing','folder','Billing'],['/branding','sound','Station branding']] : []),['/security','circle','Security']];
   const shortcuts = [...(station.expired?[]:[['/start','plus','New spot']]), ...destinations,['/updates','bell','Updates']];
   const unread=station.updates || 0;
   const navLink = ([href,key,label])=>`<a href="${href}">${icon(key,17)} ${label}</a>`;
   return `<nav class="topnav" aria-label="Workspace">
-    ${destinations.slice(0,4).map(([href,,label])=>`<a href="${href}">${label}</a>`).join('')}
+    ${destinations.slice(0,5).map(([href,,label])=>`<a href="${href}">${label}</a>`).join('')}
     </nav>
     <div class="studio-nav-tools">
       <button id="launch-button" class="quiet" aria-label="Find spots and shortcuts" title="Find spots and shortcuts" hidden>${icon('search')}<kbd>⌘ K</kbd></button>
@@ -27,7 +27,7 @@ function workspaceNav(station,trial,reminder) {
         <div class="account-menu">
           <strong>${esc(station.name)}</strong><small>${station.role==='owner'?'Owner':'Teammate'}</small>
           ${trial}
-          ${destinations.slice(2).map(navLink).join('')}
+          ${destinations.slice(3).map(navLink).join('')}
           ${reminder}
           <form action="/logout" method="post"><button class="link">Sign out</button></form>
         </div>
@@ -39,7 +39,7 @@ function workspaceNav(station,trial,reminder) {
     </div></dialog>`;
 }
 
-export function page(title, body, station, {library=false}={}) {
+export function page(title, body, station, {library=false,brand=''}={}) {
   const daysLeft = station?.trialEnds ? Math.ceil((station.trialEnds-Date.now())/86400000) : 0;
   const trial = daysLeft>0 ? `<a href="/usage" class="trial-chip">Trial · ${daysLeft} ${daysLeft===1?'day':'days'} left</a>` : '';
   const reminder = station?.needsBackup ? '<a class="backup-link" href="/security">Save a password recovery code</a>' : '';
@@ -48,8 +48,8 @@ export function page(title, body, station, {library=false}={}) {
   <title>${esc(title)} · Radio Studio</title><link rel="preload" href="/assets/manrope.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="icon" type="image/svg+xml" href="/assets/signal.svg"><link rel="stylesheet" href="/studio.css"><script defer src="/shell.js"></script></head><body>
   <a class="skip" href="#content">Skip to content</a>
-  <header class="mast"><div class="mast-inner"><a class="wordmark" href="/"><span aria-hidden="true" class="signal"><i></i><i></i><i></i><i></i><i></i></span>Radio Studio</a>
-  ${station ? workspaceNav(station,trial,reminder) : '<span class="byline">By Smart 1</span>'}</div></header>
+  <header class="mast"><div class="mast-inner">${brand || `<a class="wordmark" href="/"><span aria-hidden="true" class="signal"><i></i><i></i><i></i><i></i><i></i></span>Radio Studio</a>
+  ${station ? workspaceNav(station,trial,reminder) : '<span class="byline">By Smart 1</span>'}`}</div></header>
   <main id="content" class="${library?'workspace':'inner-page'}">${ended}
   ${library?'':'<h1>'+esc(title)+'</h1>'}${body}</main></body></html>`;
 }

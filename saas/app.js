@@ -1,3 +1,5 @@
+import { initBranding, registerBranding } from './branding.js';
+import { registerApprovals } from './approvals.js';
 import express from 'express';
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
@@ -33,7 +35,7 @@ const editorTools = readFileSync(new URL('./editor-tools.js', import.meta.url), 
 const day = 86400000;
 const cookie = 'radio_station_session';
 const cookieOpts = { httpOnly: true, sameSite: 'lax', path: '/' };
-const css = ['studio.css','billing.css','suite.css','quickstart.css','record.css','trial.css','production.css','client-studio.css','loudness.css','mix.css','research.css'].map(file=>readFileSync(new URL(file,import.meta.url),'utf8')).join('\n');
+const css = ['studio.css','billing.css','suite.css','quickstart.css','record.css','trial.css','production.css','client-studio.css','loudness.css','mix.css','research.css','branding.css','approvals.css'].map(file=>readFileSync(new URL(file,import.meta.url),'utf8')).join('\n');
 function reject(status, message) { throw Object.assign(new Error(message), { status }); }
 function value(body, key, limit, optional = false) {
   const v = typeof body?.[key] === 'string' ? body[key].trim() : '';
@@ -68,18 +70,19 @@ export function createApp({ db, origin, writeScripts, researchBusiness, renderVo
   registerEdison(app,db);
   const refreshPayments = registerWebhook(app,db,billing);
   app.use((req, res, next) => {
+    const logo = /^\/(?:branding\/?$|review\/|listen\/|snap\/open\/?$)/i.test(req.path) ? ' data:' : '';
     const preview = /^\/(?:spots\/\d+|snap\/open)\/?$/i.test(req.path) ? ' blob:' : '';
     const stripeHosts = billing && /^\/billing\/?$/i.test(req.path) ? ' https://checkout.stripe.com https://billing.stripe.com' : '';
     const edisonHost = /^\/(login|security)\/?$/i.test(req.path) && edisonStatus(db,null,origin) ? ' '+edisonIssuer : '';
     res.set({'Cache-Control':'no-store','Referrer-Policy':'strict-origin',
       'X-Content-Type-Options':'nosniff',
-      'Content-Security-Policy':"default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; media-src 'self'"+preview+"; script-src 'self'; connect-src 'self'; form-action 'self'"+stripeHosts+edisonHost+"; base-uri 'none'; frame-ancestors 'none'"});
+      'Content-Security-Policy':"default-src 'none'; style-src 'self'; img-src 'self'"+logo+"; font-src 'self'; media-src 'self'"+preview+"; script-src 'self'; connect-src 'self'; form-action 'self'"+stripeHosts+edisonHost+"; base-uri 'none'; frame-ancestors 'none'"});
     if (req.method === 'POST' && req.headers.origin !== origin) return res.sendStatus(403);
     next();
   });
   app.use(express.urlencoded({ extended:false, limit:'64kb', parameterLimit:16 }));
   app.get('/studio.css', (req, res) => res.type('css').send(css));
-  for (const file of ['shell.js','audio-tools.js','review-tools.js','library-tools.js','loudness-tools.js','mix-tools.js','research-tools.js']) {
+  for (const file of ['shell.js','audio-tools.js','review-tools.js','library-tools.js','loudness-tools.js','mix-tools.js','research-tools.js','branding-tools.js','approvals-tools.js']) {
     const source = readFileSync(new URL(file,import.meta.url),'utf8');
     app.get('/'+file,(req,res)=>res.type('js').send(source));
   }
@@ -88,6 +91,7 @@ export function createApp({ db, origin, writeScripts, researchBusiness, renderVo
     app.get('/assets/'+file,(req,res)=>res.set('Cache-Control','public, max-age=86400').type(file.split('.').pop()).send(data));
   }
   app.get('/healthz', (req, res) => res.json({ ok: db.prepare('SELECT 1 AS ok').get().ok === 1 }));
+  initBranding(db);
   publicReviews(app, db);
   registerMicrophone(app);
   publicSnap(app,db);
@@ -205,10 +209,12 @@ export function createApp({ db, origin, writeScripts, researchBusiness, renderVo
   registerPlans(app,{...paymentOptions,isOperator});
   registerOperator(app,db,origin);
   app.use((req,res,next) => {
-    if (req.station.expired && req.method==='POST' && !/^\/spots\/\d+\/(?:snap\/)?revoke$/.test(req.path))
+    if (req.station.expired && req.method==='POST' && !/^\/(?:spots\/\d+\/(?:snap\/)?|approvals\/\d+\/)revoke$/.test(req.path))
       reject(403,'Workspace access is paused. Check Usage to keep creating.');
     next();
   });
+  registerBranding(app,db);
+  registerApprovals(app,db,origin);
   registerClientRoutes(app, db);
   registerResearch(app,{db,researchBusiness});
   registerQuickstart(app,{db,researchBusiness});

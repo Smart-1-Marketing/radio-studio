@@ -22,7 +22,7 @@ function family(db, spot) {
     SELECT spots.id, spots.title, spots.target, COALESCE(v.edition,1) AS edition,
            t.id AS take, t.decision, t.review IS NOT NULL AS in_review, t.expires
     FROM spots LEFT JOIN spot_versions v ON v.spot=spots.id
-    LEFT JOIN takes t ON t.spot=spots.id AND t.version=spots.version
+    LEFT JOIN take_status t ON t.spot=spots.id AND t.version=spots.version
     WHERE spots.station=? AND (spots.id=? OR v.original=?)
     ORDER BY edition DESC
   `).all(spot.station, origin, origin);

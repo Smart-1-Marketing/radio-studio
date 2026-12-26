@@ -1,3 +1,4 @@
+import { publicBrand } from './branding.js';
 import { qrLink, shareDraft } from './handoff.js';
 import express from 'express';
 import { rateLimit } from 'express-rate-limit';
@@ -69,7 +70,7 @@ export function publicSnap(app,db) {
       <p>Find a quiet place, then read the script in your own voice. Listen back and redo it as often as you like. Only the take you send goes to the studio.</p>
       <input type="hidden" id="record-key" value="${encodeURIComponent(key)}">
       ${recorder(spot,'/snap',hidden,false,null,true,consent)}
-    </section>`));
+    </section>`,null,{brand:publicBrand(db,spot.station)}));
   });
 
   app.post('/snap/audio',limit,noIndex,(req,res,next)=>{
