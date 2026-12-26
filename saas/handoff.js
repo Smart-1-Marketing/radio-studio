@@ -64,6 +64,7 @@ export function shareDraft(url,title,mode,contact='') {
   const recipient = /^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/.test(contact) ? contact : '';
   const [subject,action] = {
     speaker:['Your recording invitation','Please read the script and send your recording using this one-time link.'],
+    board:['Your commercials are ready','Listen to each spot and approve it for download or tell us what to change. Check the expiry date on your private review page.'],
     review:['Your commercial is ready to review','Listen to this version, then approve it for download or tell us what to change.'],
     approved:['Your approved commercial','Download your approved recording using this private link.']
   }[mode];
@@ -98,7 +99,7 @@ export function handoffPanel(db,spot,take,origin,current,expired) {
     ? db.prepare('SELECT contact FROM client_profiles WHERE station=? AND client=?').get(spot.station,spot.client)?.contact : '';
   const receipt = decision && db.prepare('SELECT decided,reviewer FROM review_signoffs WHERE take=?').get(take.id);
   const approved = decision==='approved';
-  const title = approved?'Approved for download':decision==='changes'?'Changes requested':active?'Awaiting client review':'Ready for client review';
+  const title = approved?'Approved for download':decision==='changes'?'Changes requested':active || take.boards?.length?'Awaiting client review':'Ready for client review';
   const note = decision==='changes' ? `<blockquote class="copy">${esc(take.note)}</blockquote>
     <small>Start a new version to keep the feedback and recording together.</small>
     ${expired?'':`<form method="post" action="${path}/versions">${versionFields(spot)}
@@ -107,6 +108,9 @@ export function handoffPanel(db,spot,take,origin,current,expired) {
     <p class="overline">Client review</p><h2>${title}</h2>
     ${receipt?`<p class="decision-date">${receipt.reviewer?'Submitted as '+esc(receipt.reviewer)+' · ':''}${local(receipt.decided)}</p>`:''}
     ${note}
+    ${take.boards?.length?`<p class="notice">Included in ${take.boards.length} shared ${take.boards.length===1?'collection':'collections'}.
+      <a href="/approvals?client=${spot.client}&amp;board=${take.boards[0].id}">Manage collection links</a>
+      <small>Individual and collection links close separately.${decision==='changes'?' Restarting review removes this recording from those collections.':''}</small></p>`:''}
     ${approved?`<a class="button light" href="${path}/package?take=${encodeURIComponent(take.id)}" download>${icon('download')} Download delivery ZIP</a>
       <small>Original audio, script and approval record</small>`:''}
     ${active?`<label>Private link · expires ${local(take.expires)}
@@ -126,11 +130,10 @@ export function handoffPanel(db,spot,take,origin,current,expired) {
   </section>`;
 }
 
-export function reviewPage(row) {
-  const path = '/review/'+encodeURIComponent(row.review);
+export function reviewPage(row,{brand='',path='/review/'+encodeURIComponent(row.review),back='',onward=''}={}) {
   const ext = row.mime==='audio/wav'?'WAV':'MP3';
-  return page(row.title,`<div class="review-stage">
-    <div class="review-meta"><span>${icon('sound')} ${esc(row.studio)}</span><span>Private review</span></div>
+  return page(row.title,`<div class="review-stage">${back}
+    <div class="review-meta"><span>${icon('sound')} ${brand?'Commercial review':esc(row.studio)}</span><span>Private review</span></div>
     <div class="review-console dark">
       <p class="eyebrow">Version ${row.edition} · ${row.target} sec target · ${ext}</p>
       <h1>${esc(row.title)}</h1>
@@ -162,6 +165,6 @@ export function reviewPage(row) {
             <button type="button" class="link" hidden id="cancel-feedback">Cancel</button></div>
         </details>
       </form>`}
-    </section><p class="review-expiry">${icon('clock',16)} This link expires ${local(row.expires)}.</p>
-    <script defer src="/review-tools.js"></script></div>`,null,{library:true});
+    </section>${onward}<p class="review-expiry">${icon('clock',16)} This link expires ${local(row.expires)}.</p>
+    <script defer src="/review-tools.js"></script></div>`,null,{library:true,brand});
 }

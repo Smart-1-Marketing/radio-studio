@@ -1,3 +1,5 @@
+import { publicApprovals, activeBoards } from './approvals.js';
+import { publicBrand } from './branding.js';
 import { loudnessPanel } from './loudness.js';
 import { mixPanel } from './mix.js';
 import { baseName, initHandoff, registerExports, handoffPanel, reviewPage, previousFeedback } from './handoff.js';
@@ -123,14 +125,15 @@ export function recorder(spot,path,current,canRender,take,snap=false,consent='')
   </fieldset><script type="module" src="/record.js"></script>`;
 }
 
-function protectedTake(take) {
-  return take?.decision==='approved' || (take?.review && take.expires>Date.now());
+function protectedTake(db,take) {
+  return take?.decision==='approved' || (take?.review && take.expires>Date.now()) || (take && (take.boards ?? activeBoards(db,take.id)).length>0);
 }
 
 export function audioPanel(db,spot,origin,canRender,expired=false) {
   if (expired && !spot.script) return {audio:'',clientPanel:''};
   if (!spot.script) return {audio:'<section id="recording"><h2>Audio</h2><p>Save your script to record a take.</p></section>',clientPanel:''};
   const take = db.prepare('SELECT id,review,expires,decision,note FROM takes WHERE spot=?').get(spot.id);
+  if (take) take.boards = activeBoards(db,take.id);
   const current = controls(spot,take);
   const path = '/spots/'+spot.id;
   const blend = take && db.prepare('SELECT s.id FROM mixed_recordings m LEFT JOIN takes t ON t.id=m.source LEFT JOIN spots s ON s.id=t.spot AND s.station=? WHERE m.take=?').get(spot.station,take.id);
@@ -145,7 +148,7 @@ export function audioPanel(db,spot,origin,canRender,expired=false) {
     ${take ? `<form method="post" action="${path}/versions">${versionFields(spot)}
       <button>Record a new version</button>
       <small>Keep this take and record another with the same script.</small></form>` : ''}
-    ${protectedTake(take) ? '' : take ? `<details><summary>Replace this recording</summary>
+    ${protectedTake(db,take) ? '' : take ? `<details><summary>Replace this recording</summary>
       <p>Saving another take here will replace the current recording.</p>
       ${recorder(spot,path,current,canRender,take)}</details>` : recorder(spot,path,current,canRender,take)}</section>`};
 }
@@ -165,8 +168,27 @@ function sendAudio(req,res,row,download=false) {
   return res.send(bytes);
 }
 
+// Revalidate the link under the same write lock as the decision. The first
+// response wins even when a recording was shared by multiple routes.
+function decideReview(db,body,lookup) {
+  const reviewer = body?.reviewer ?? '';
+  if (typeof reviewer!=='string' || reviewer.length>90 || /[\x00-\x1F\x7F]/.test(reviewer))
+    fail(400,'Use a single name up to 90 characters.');
+  const decision = body?.decision;
+  const note = typeof body?.note==='string' ? body.note.trim() : '';
+  if (!['approved','changes'].includes(decision) || (decision==='changes' && (!note || note.length>2000))) fail(400,'Add a change request of up to 2000 characters.');
+  transaction(db,()=>{
+    const {id}=lookup();
+    const saved = db.prepare('UPDATE takes SET decision=?,note=? WHERE id=? AND decision IS NULL')
+      .run(decision,decision==='changes'?note:null,id);
+    if (!saved.changes) fail(409,'This review has already closed. Refresh the review page.');
+    db.prepare('INSERT OR REPLACE INTO review_signoffs(take,reviewer,decided) VALUES (?,?,?)').run(id,reviewer.trim(),Date.now());
+  });
+}
+
 export function publicReviews(app,db) {
   initHandoff(db);
+  publicApprovals(app,db,{sendAudio,decideReview});
   function lookup(key,fields) {
     if (!/^[0-9a-f]{64}$/.test(key)) fail(404,'This review link is closed.');
     const row = db.prepare('SELECT '+fields+' FROM takes JOIN spots ON takes.spot=spots.id AND takes.version=spots.version LEFT JOIN spot_versions v ON v.spot=spots.id WHERE review=? AND expires>?').get(key,Date.now());
@@ -174,9 +196,9 @@ export function publicReviews(app,db) {
     return row;
   }
   app.get('/review/:key',(req,res) => {
-    const row = lookup(req.params.key,`review,title,script,decision,note,mime,expires,target,
+    const row = lookup(req.params.key,`review,title,script,decision,note,mime,expires,target,spots.station,
       COALESCE(v.edition,1) AS edition,(SELECT name FROM stations WHERE id=spots.station) AS studio`);
-    res.set('X-Robots-Tag','noindex, nofollow').send(reviewPage(row));
+    res.set('X-Robots-Tag','noindex, nofollow').send(reviewPage(row,{brand:publicBrand(db,row.station)}));
   });
   for (const action of ['audio','download']) app.get('/review/:key/'+action,(req,res) => {
     const row = lookup(req.params.key,'takes.id,takes.spot,audio,mime,decision,title,target,COALESCE(v.edition,1) AS edition');
@@ -184,19 +206,7 @@ export function publicReviews(app,db) {
     sendAudio(req,res,row,action==='download');
   });
   app.post('/review/:key',(req,res) => {
-    const {id} = lookup(req.params.key,'takes.id');
-    const reviewer = req.body?.reviewer ?? '';
-    if (typeof reviewer!=='string' || reviewer.length>90 || /[\x00-\x1F\x7F]/.test(reviewer))
-      fail(400,'Use a single name up to 90 characters.');
-    const decision = req.body?.decision;
-    const note = typeof req.body?.note==='string' ? req.body.note.trim() : '';
-    if (!['approved','changes'].includes(decision) || (decision==='changes' && (!note || note.length>2000))) fail(400,'Add a change request of up to 2000 characters.');
-    transaction(db,()=>{
-      const saved = db.prepare('UPDATE takes SET decision=?,note=? WHERE review=? AND expires>? AND decision IS NULL')
-        .run(decision,decision==='changes'?note:null,req.params.key,Date.now());
-      if (!saved.changes) fail(409,'This review has already closed. Refresh the review page.');
-      db.prepare('INSERT OR REPLACE INTO review_signoffs(take,reviewer,decided) VALUES (?,?,?)').run(id,reviewer.trim(),Date.now());
-    });
+    decideReview(db,req.body,()=>lookup(req.params.key,'takes.id'));
     res.redirect(303,'/review/'+req.params.key);
   });
 }
@@ -214,7 +224,7 @@ export function stationAudio(app,db,renderVoice) {
     const take = db.prepare('SELECT id,review,expires,decision FROM takes WHERE spot=?').get(req.spot.id);
     if (!spot?.script || String(spot.version)!==form.version || (take?.id || '')!==form.take)
       fail(409,'The script or recording has changed. Reopen the spot before continuing.');
-    if (replacing && protectedTake(take))
+    if (replacing && protectedTake(db,take))
       fail(409,'This recording is shared or approved. Start a new version to keep both takes.');
     return spot;
   }

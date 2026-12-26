@@ -170,6 +170,7 @@ function clientProfile(station,client,spots) {
     <label>What should listeners know?<textarea name="brief" rows="3" maxlength="4000" required>${esc(client.brief_notes)}</textarea></label>
     <button>Create draft</button></form></details>`;
   return page(client.name,`<div class="client-studio"><a class="cl-back" href="/clients">${icon('back')} All clients</a>
+    <a class="cl-back" href="/approvals?client=${client.id}">Approvals ${icon('arrow')}</a>
     <a class="cl-back cl-jump" href="#brand">Brand defaults ${icon('down')}</a>
     <div class="cl-banner">
       ${monogram(client)}<div><h1>${esc(client.name)}</h1>
@@ -227,7 +228,7 @@ export function registerClientRoutes(app, db) {
       FROM clients c
       LEFT JOIN client_profiles p ON p.station=c.station AND p.client=c.id
       LEFT JOIN spots s ON s.station=c.station AND s.client=c.id
-      LEFT JOIN takes t ON t.spot=s.id AND t.version=s.version
+      LEFT JOIN take_status t ON t.spot=s.id AND t.version=s.version
       WHERE c.station=? GROUP BY c.id ORDER BY c.name COLLATE NOCASE`).all(Date.now(),req.station.id);
     const matches = clients.filter(c=>(c.name+' '+(c.contact||'')).toLowerCase().includes(search.toLowerCase()));
     const added=typeof req.query.added==='string' && /^(?:[1-9]\d?|100)$/.test(req.query.added) ? Number(req.query.added) : 0;
@@ -252,7 +253,7 @@ export function registerClientRoutes(app, db) {
     const now = Date.now();
     const spots = db.prepare(`SELECT s.id,s.station,s.client,s.title,s.brief,s.version,s.target,length(trim(s.script))>0 AS scripted,
       t.id AS take,t.review,t.expires,t.decision,t.note,v.edition,r.expires AS waiting
-      FROM spots s LEFT JOIN takes t ON t.spot=s.id AND t.version=s.version
+      FROM spots s LEFT JOIN take_status t ON t.spot=s.id AND t.version=s.version
       LEFT JOIN spot_versions v ON v.spot=s.id LEFT JOIN snap_requests r ON r.spot=s.id
       LEFT JOIN spot_activity a ON a.spot=s.id
       WHERE s.station=? AND s.client=? ORDER BY a.touched DESC,s.id DESC`)
