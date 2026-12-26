@@ -203,6 +203,12 @@ An on-device TextRank algorithm suggests up to three distinct excerpts. Review t
 
 With `OPENAI_API_KEY` on the workspace service, **Search the web** sends only an explicitly submitted public business name and location or public domain to the OpenAI Responses API. It uses web search and requires source citations. Verify names, location and each source before using a claim. Set `RADIO_SAAS_RESEARCH_MODEL` to override the default `gpt-4.1-mini`. Each search attempt consumes one shared AI writing batch, including provider failures. Pasted text and private client contacts are never sent automatically.
 
+### Keeping a draft while comparing scripts
+
+With browser session storage available, **New spot** restores all four styles, their openings, edits and selected client facts for 30 minutes in the same tab and sign-in. Return to the same starting page, either **New spot** or the individual client. **Save spot and open studio** saves only the selected script to the workspace. Unselected alternatives stay local and clear on successful save.
+
+If the connection drops during a save, retry the unchanged draft. The studio recognizes a completed save and opens that spot. **Start fresh** begins a separate spot. Use **Undo** right away to return to your draft.
+
 ### Saving details for the next spot
 
 In **New spot**, type a business name. If a matching profile appears, choose **Use saved client** to keep the current offer and any script edits. For an empty brief, **Use saved client brief** brings in the client's notes.

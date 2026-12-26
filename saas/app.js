@@ -368,6 +368,8 @@ export function createApp({ db, origin, writeScripts, researchBusiness, readHome
   }));
   app.use((err,req,res,next) => {
     const status = err.status || 500;
+    if (req.path==='/start' && req.method==='POST' && req.get('Accept')==='application/json')
+      return res.status(status).json({error:status<500 ? err.message : 'Unable to confirm the save. Try again.'});
     if (req.path.startsWith('/sso/edison/')) {
       const back = req.station ? '<a href="/security#edison">Back to Security</a>' : '<a href="/login">Back to sign in</a>';
       return res.status(status).send(page('EDISON sign-in',`<p role="alert">${esc(status<500 ? err.message : 'Please try again in a moment.')}</p>${back}`,req.station));

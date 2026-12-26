@@ -9,6 +9,7 @@ import { icon as commonIcon } from './icons.js';
 import { esc, page, rehearsal } from './views.js';
 
 const tools = readFileSync(new URL('./quickstart-tools.js', import.meta.url), 'utf8');
+const saveTools = readFileSync(new URL('./start-save.js', import.meta.url), 'utf8');
 const speech = readFileSync(new URL('../src/services/speech.js', import.meta.url), 'utf8');
 
 const symbols = {
@@ -238,7 +239,7 @@ function renderStart(station,clients=[],trial=false,selected=null,draftKey='',we
     ${promoDialog()}
     ${demo?'':researchDialog(web)}
     ${scriptDialogs()}
-    <script type="module" src="/quickstart-tools.js"></script>`,station,{library:true});
+    <script type="module" src="/${demo?'quickstart-tools':'start-save'}.js"></script>`,station,{library:true});
 }
 
 function fail(status,message) {
@@ -362,6 +363,7 @@ export function registerQuickstart(app,{db,researchBusiness}) {
     spot INTEGER PRIMARY KEY REFERENCES spots(id) ON DELETE CASCADE,
     result TEXT NOT NULL CHECK(result IN ('saved','changed','full'))
   )`);
+  app.get('/start-save.js',(req,res)=>res.type('js').send(saveTools));
   app.get('/start',(req,res)=>{
     if (req.station.expired) return res.redirect(303,'/usage');
     const clients = db.prepare(`SELECT c.id,c.name,p.brief_notes,w.website,b.cta,b.pronunciation,b.disclaimer,b.tone,b.target FROM clients c
@@ -378,8 +380,24 @@ export function registerQuickstart(app,{db,researchBusiness}) {
     res.send(renderStart(req.station,clients,trial && !selected,Number(selected),draftKey,Boolean(researchBusiness)));
   });
   app.post('/start',(req,res)=>{
-    const form = readForm(req.body);
-    const {spot,profile}=transaction(db,()=>createSpot(db,req.station.id,form));
-    res.redirect(303,'/spots/'+spot+(profile?'?saved=profile':''));
+    const json=req.get('Accept')==='application/json';
+    const initial=req.body?.initial_client || '';
+    if (json && (typeof initial!=='string' ||
+        req.body?.draft_key!==digest('radio-draft:'+req.sessionHash+':'+initial)))
+      fail(409,'Your sign-in changed. Copy your script and reopen the workspace before saving.');
+    const {spot,profile}=transaction(db,()=>{
+      // A retry may no longer show facts that were saved on the first attempt.
+      // Match those only against an existing receipt, never as new selections.
+      const form=readForm(req.body);
+      if (json && !form.keep && req.body.retry_facts &&
+          db.prepare('SELECT 1 FROM quickstart_requests WHERE station=? AND request_id=?')
+            .get(req.station.id,form.requestId)) {
+        form.keep=readForm({...req.body,keep_facts:req.body.retry_facts}).keep;
+      }
+      return createSpot(db,req.station.id,form);
+    });
+    const url='/spots/'+spot+(profile?'?saved=profile':'');
+    if (json) return res.json({url});
+    res.redirect(303,url);
   });
 }
