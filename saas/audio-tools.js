@@ -144,6 +144,109 @@ export function deliveryWav(audio,target=0) {
   return new Blob([header(samples.byteLength,rate,channels,16),samples],{type:'audio/wav'});
 }
 
+// Compressed voice files stay on the device. Probe their length before asking
+// Web Audio to expand them, then verify the resulting sample count as well.
+const voiceLimit=12*1024*1024;
+const durationError='Choose a recording of 90 seconds or less.';
+const formatError='Choose a mono or stereo MP3, M4A or uncompressed PCM WAV.';
+function voiceType(bytes) {
+  if (bytes.byteLength<12) throw new Error(formatError);
+  const view=new DataView(bytes);
+  const tag=(at,n)=>String.fromCharCode(...new Uint8Array(bytes,at,n));
+  if (tag(0,4)==='RIFF' && tag(8,4)==='WAVE') return 'audio/wav';
+  if (tag(4,4)==='ftyp' && /^(M4A |isom|iso2|mp41|mp42)$/.test(tag(8,4))) return 'audio/mp4';
+  // MP3 frames may follow a variable length ID3v2 tag.
+  let at=0;
+  if (tag(0,3)==='ID3') {
+    for (let i=6;i<=9;i++) {
+      const digit=view.getUint8(i);
+      if (digit>127) throw new Error(formatError);
+      at=at*128+digit;
+    }
+    at+=10;
+  }
+  if (at+4<=bytes.byteLength && (view.getUint16(at)&0xffe6)===0xffe2) return 'audio/mpeg';
+  throw new Error(formatError);
+}
+
+async function voiceDuration(bytes,type) {
+  const probe=document.createElement(type==='audio/mp4'?'video':'audio');
+  const url=URL.createObjectURL(new Blob([bytes],{type}));
+  let timer;
+  try {
+    await new Promise((resolve,reject)=>{
+      timer=setTimeout(reject,10000);
+      probe.onloadedmetadata=resolve;
+      probe.onerror=reject;
+      probe.preload='metadata';
+      probe.src=url;
+    });
+    if (probe.videoWidth || !Number.isFinite(probe.duration) || probe.duration<=0) throw new Error(formatError);
+    return probe.duration;
+  } finally {
+    clearTimeout(timer);
+    probe.onloadedmetadata=probe.onerror=null;
+    probe.removeAttribute('src');
+    probe.load();
+    URL.revokeObjectURL(url);
+  }
+}
+
+function decodeVoice(bytes,rate) {
+  return new OfflineAudioContext(2,1,rate).decodeAudioData(bytes);
+}
+
+export async function importVoice(file,snap,{duration=voiceDuration,decode=decodeVoice}={}) {
+  if (!file?.size || file.size>voiceLimit) throw new Error('Choose a nonempty recording of 12 MiB or less.');
+  const bytes=await file.arrayBuffer();
+  const type=voiceType(bytes);
+  if (type==='audio/wav') {
+    const source=readPCM(bytes);
+    // Preserve the original studio WAV and any cue markers until an edit.
+    if (!snap) return {source,wav:new Blob([bytes],{type})};
+    if (source.frames>source.rate*90) throw new Error(durationError);
+    // Snap takes use the same 44.1 kHz, mono, metadata-free format as its mic.
+    if (source.rate===44100 && source.channels===1 && source.bits===16)
+      return {source,wav:cutWav(source,0,source.frames)};
+  }
+  const unsupported=type==='audio/mp4'?
+    'This browser couldn’t read the M4A. Try an MP3 or PCM WAV, or use the microphone.':formatError;
+  if (type!=='audio/wav') {
+    let seconds;
+    try { seconds=await duration(bytes,type); } catch { throw new Error(unsupported); }
+    // Some MP3 headers count encoder delay that the decoder removes.
+    if (!Number.isFinite(seconds) || seconds<=0 || seconds>90.25) throw new Error(durationError);
+  }
+  const rate=snap?44100:48000;
+  let decoded;
+  try { decoded=await decode(bytes,rate); } catch { throw new Error(unsupported); }
+  const {length,numberOfChannels}=decoded;
+  if (![1,2].includes(numberOfChannels) || decoded.sampleRate!==rate || !Number.isSafeInteger(length) || length<=0)
+    throw new Error(formatError);
+  if (length>rate*90) throw new Error(durationError);
+  // Keep stereo where the studio can store it. Never cut an overrun to fit.
+  const mono=snap || (numberOfChannels===2 && length*4+44>voiceLimit);
+  let wav;
+  if (!mono) {
+    wav=deliveryWav(decoded);
+  } else {
+    const left=decoded.getChannelData(0);
+    const right=numberOfChannels===2?decoded.getChannelData(1):left;
+    const samples=new DataView(new ArrayBuffer(length*2));
+    let peak=0;
+    for (let i=0;i<length;i++) {
+      const value=Math.min(1,Math.max(-1,(left[i]+right[i])/2));
+      peak=Math.max(peak,Math.abs(value));
+      samples.setInt16(i*2,Math.round(value*(value<0?32768:32767)),true);
+    }
+    if (!Number.isFinite(peak) || peak<.0001)
+      throw new Error('No audible voice after converting to mono. Try a different recording.');
+    wav=new Blob([header(samples.byteLength,rate,1,16),samples],{type:'audio/wav'});
+  }
+  const source=readPCM(await wav.arrayBuffer());
+  return {source,wav};
+}
+
 export function timing(seconds,target) {
   const over=seconds-target;
   const difference=Math.abs(over);

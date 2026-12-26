@@ -1,0 +1,20 @@
+.revision-feedback .copy { margin:.7rem 0; }
+.revision-feedback audio { max-width:100%; height:42px; }
+.revision-feedback > a { display:inline-block; font-size:.84rem; }
+.production-space .copy button.cue {
+  vertical-align:middle; min-height:2rem; margin:.18rem .35rem .18rem 0; border-radius:.6rem;
+  border:1px solid #bdd8d0; background:#fff; padding:.22rem .55rem; gap:.4rem;
+  color:#135b4a; font:700 .84rem/1.2 var(--mono);
+}
+.production-space .copy button.cue::before {
+  content:''; width:.65rem; height:.72rem; background:currentColor;
+  clip-path:polygon(10% 0,100% 50%,10% 100%);
+}
+.production-space .copy button.cue:hover { background:#d5f6ea; }
+.production-space .copy button.cue.playing { background:#135b4a; color:white; border-color:#135b4a; }
+.production-space .copy button.cue.playing::before { clip-path:polygon(0 0,35% 0,35% 100%,65% 100%,65% 0,100% 0,100% 100%,0 100%); }
+.cue-status:empty { display:none; }
+.cue-status:not(:empty) { display:block; margin-bottom:.5rem; color:#853015; }
+.restart-review { font-size:.88rem; }
+.restart-review summary { color:#244e65; }
+.restart-review p { color:var(--muted); }

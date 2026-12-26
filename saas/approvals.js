@@ -1,3 +1,5 @@
+import { rateLimit } from 'express-rate-limit';
+import { sendCollectionZip } from './approval-export.js';
 import { token, transaction } from './db.js';
 import { publicBrand } from './branding.js';
 import { reviewPage, qrLink, shareDraft } from './handoff.js';
@@ -9,6 +11,46 @@ const local = ms=>`<time data-local datetime="${new Date(ms).toISOString()}">${n
 const numeric = s => typeof s==='string' && /^[1-9]\d{0,14}$/.test(s);
 function fail(status,message) { throw Object.assign(new Error(message),{status}); }
 const closed = 'This review link is closed. Ask the studio for a new link.';
+
+const boardScope = ` FROM approval_boards b JOIN approval_items i ON i.board=b.id
+    JOIN takes t ON t.id=i.take
+    JOIN spots s ON s.id=t.spot AND s.version=t.version AND s.station=b.station AND s.client=b.client
+    LEFT JOIN spot_versions v ON v.spot=s.id
+    WHERE b.token=? AND b.expires>?`;
+
+// The ZIP and individual listeners use the same client, station and version
+// checks. Snapshot only IDs at the start. Revalidate before reading each BLOB.
+function collectionExport(db,producer) {
+  const owned=db.prepare('SELECT token FROM approval_boards WHERE id=? AND station=?');
+  const list=db.prepare('SELECT b.id AS board,i.id AS item,t.id AS take,t.decision,length(t.audio) AS bytes'+boardScope+' ORDER BY i.id LIMIT 11');
+  const documents=producer?`,s.script,
+    (SELECT reviewer FROM review_signoffs WHERE take=t.id) AS reviewer,
+    (SELECT decided FROM review_signoffs WHERE take=t.id) AS decided`:'';
+  const file=db.prepare(`SELECT t.mime,t.audio,s.title,s.target,coalesce(v.edition,1) AS edition${documents}
+    ${boardScope} AND i.id=? AND t.id=? AND t.decision='approved'`);
+  const session=db.prepare('SELECT 1 FROM sessions WHERE hash=? AND station=? AND expires>?');
+  function select(req,res,next) {
+    const key=producer?(numeric(req.params.board) && owned.get(req.params.board,req.station.id)?.token):req.params.key;
+    const rows=key && list.all(key,Date.now());
+    if (!rows?.length) fail(404,closed);
+    const items=rows.map((row,i)=>({...row,number:i+1})).filter(r=>r.decision==='approved');
+    if (!items.length) fail(403,'Approve a recording before downloading the collection.');
+    if (rows.length>10 || items.some(i=>!i.bytes || i.bytes>12*1024*1024))
+      fail(409,'This collection cannot be packaged. Download each recording individually.');
+    res.locals.collection={key,items};
+    next();
+  }
+  const limit=rateLimit({windowMs:60000,limit:12,standardHeaders:'draft-7',legacyHeaders:false,
+    keyGenerator:(req,res)=>String(res.locals.collection.items[0].board),
+    message:'Several downloads were requested. Try again in a minute or download each spot individually.'});
+  return [select,limit,(req,res)=>{
+    const {key,items}=res.locals.collection;
+    sendCollectionZip(req,res,items,({item,take})=>{
+      if (producer && !session.get(req.sessionHash,req.station.id,Date.now())) return;
+      return file.get(key,Date.now(),item,take);
+    },producer);
+  }];
+}
 
 // A board grants access to an exact set of takes, never to a client folder.
 // Separate credentials let producers close a collection without invalidating
@@ -35,16 +77,11 @@ export function publicApprovals(app,db,{sendAudio,decideReview}) {
         SELECT i.take,max(b.expires) AS until FROM approval_items i
         JOIN approval_boards b ON b.id=i.board GROUP BY i.take
       ) a ON a.take=t.id;`);
-  const base = ` FROM approval_boards b JOIN approval_items i ON i.board=b.id
-    JOIN takes t ON t.id=i.take
-    JOIN spots s ON s.id=t.spot AND s.version=t.version AND s.station=b.station AND s.client=b.client
-    LEFT JOIN spot_versions v ON v.spot=s.id
-    WHERE b.token=? AND b.expires>?`;
   const fields = 'i.id AS item,b.station,b.expires,s.title,s.target,t.decision,coalesce(v.edition,1) AS edition';
-  const list = db.prepare('SELECT '+fields+base+' ORDER BY i.id');
+  const list = db.prepare('SELECT '+fields+boardScope+' ORDER BY i.id');
   const detail = db.prepare(`SELECT ${fields},t.id,t.mime,t.note,s.script,
-    (SELECT name FROM stations WHERE id=b.station) AS studio${base} AND i.id=?`);
-  const recording = db.prepare('SELECT '+fields+',t.id,t.mime,t.audio'+base+' AND i.id=?');
+    (SELECT name FROM stations WHERE id=b.station) AS studio${boardScope} AND i.id=?`);
+  const recording = db.prepare('SELECT '+fields+',t.id,t.mime,t.audio'+boardScope+' AND i.id=?');
   const route = '/listen/:key';
   app.use(route,(req,res,next)=>{
     res.set({'X-Robots-Tag':'noindex, nofollow','Referrer-Policy':'same-origin'});
@@ -62,6 +99,7 @@ export function publicApprovals(app,db,{sendAudio,decideReview}) {
     if (!rows.length) fail(404,closed);
     res.send(listeningRoom(db,rows,'/listen/'+encodeURIComponent(req.params.key)));
   });
+  app.get(route+'/approved.zip',collectionExport(db,false));
   app.get(route+'/:item',(req,res)=>{
     const row=item(req);
     const root='/listen/'+encodeURIComponent(req.params.key);
@@ -89,6 +127,7 @@ export function activeBoards(db,take) {
 }
 
 export function registerApprovals(app,db,origin) {
+  app.get('/approvals/:board/approved.zip',collectionExport(db,true));
   app.get('/approvals',(req,res)=>{
     const station=req.station.id, now=Date.now();
     const clients=db.prepare('SELECT id,name FROM clients WHERE station=? ORDER BY name COLLATE NOCASE').all(station);
@@ -104,7 +143,7 @@ export function registerApprovals(app,db,origin) {
       ORDER BY a.touched DESC,s.id DESC`).all(station,client?.id??null,client?.id??null);
     for (const r of rows) r.status=r.decision || (r.expires>now?'pending':r.review?'expired':'ready');
     const boards=db.prepare(`SELECT b.id,b.client,b.token,b.expires,c.name,group_concat(s.title,' · ') AS titles,
-        count(i.id) AS count,count(t.decision) AS complete
+        count(i.id) AS count,count(t.decision) AS complete,sum(t.decision='approved') AS approved
       FROM approval_boards b JOIN clients c ON c.id=b.client AND c.station=b.station
       JOIN approval_items i ON i.board=b.id JOIN takes t ON t.id=i.take
       JOIN spots s ON s.id=t.spot AND s.version=t.version AND s.client=b.client AND s.station=b.station
@@ -153,13 +192,16 @@ const spotCount=n=>n===1?'1 spot':n+' spots';
 
 function listeningRoom(db,rows,root) {
   const left=rows.filter(r=>!r.decision).length;
+  const approved=rows.filter(r=>r.decision==='approved').length;
   return page('Your commercials',`<div class="ap-guest">
     <div class="ap-intro">
       <p class="eyebrow">Private review</p>
       <h1>Your commercials</h1>
       <p>${left?'Listen to each spot, then approve it or request changes.':'Thanks for reviewing. Your decisions have been sent to the studio.'}</p>
       <div class="ap-progress">${rows.map(r=>`<i class="${r.decision?'done':''}"></i>`).join('')}</div>
-      <strong>${rows.length-left} of ${rows.length} reviewed</strong>
+      <div class="ap-between"><strong>${rows.length-left} of ${rows.length} reviewed</strong>
+        ${approved?`<a class="button light ap-zip" href="${root}/approved.zip" download>${icon('download',17)} Download approved audio (${approved}) · ZIP</a>`:''}
+      </div>
     </div>
     <ol class="ap-list">${rows.map((r,i)=>`<li class="ap-item">
       <span class="ap-number">${String(i+1).padStart(2,'0')}</span>
@@ -184,6 +226,10 @@ function manageBoard(b,origin,expired) {
       <a class="button quiet" href="${esc(url)}" target="_blank" rel="noopener noreferrer">Open client view</a>
       ${expired?'':shareDraft(url,b.name,'board',b.contact)}</div>
     <p id="copy-status" role="status"></p>
+    ${b.approved?`<div class="ap-delivery ap-between">
+      <div><strong>${b.approved} of ${b.count} approved</strong><small>Audio, scripts and approval records for your team</small></div>
+      <a class="button ap-zip" href="/approvals/${b.id}/approved.zip" download>${icon('download',17)} Download delivery ZIP</a>
+    </div>`:''}
     ${qrLink(url,'Collection link')}
     <details><summary>Close this link</summary>
       <p>Anyone with this link will lose access. Decisions and separate links stay in place.</p>

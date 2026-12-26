@@ -157,30 +157,70 @@ if (share && navigator.share) {
   };
 }
 
-const note = document.querySelector('#client-review blockquote');
-const player = document.querySelector('#recording > audio');
-if (note && player) {
-  const linkTimestamps = ()=>{
-    const parts = note.textContent.split(/(\[\d{1,2}:[0-5]\d\])/);
-    note.replaceChildren();
-    parts.forEach((part,i)=>{
-      if (i%2===0) { note.append(part); return; }
-      const [m,s] = part.slice(1,-1).split(':').map(Number);
-      const seconds = 60*m+s;
-      if (seconds>=player.duration) { note.append(part); return; }
-      const button=document.createElement('button');
-      button.className='link cue';
-      button.type='button';
-      button.textContent=part;
-      button.setAttribute('aria-label','Listen from '+part.slice(1,-1));
-      button.onclick=()=>{
+// Pair a note with the exact reviewed audio, even when the revision also has
+// a take of its own. Preserve plain text if playback is unavailable.
+function linkFeedback(note,player) {
+  if (!note || !player) return;
+  const status=note.parentElement.querySelector('.cue-status');
+  const text=note.textContent;
+  let active;
+  function reset() {
+    if (!active) return;
+    active.setAttribute('aria-label','Play from '+active.textContent.slice(1,-1));
+    active.classList.remove('playing');
+    active=null;
+  }
+  function cue(part) {
+    const [m,s]=part.slice(1,-1).split(':').map(Number);
+    const seconds=60*m+s;
+    if (seconds>=player.duration) return part;
+    const button=document.createElement('button');
+    button.className='cue';
+    button.type='button';
+    button.textContent=part;
+    button.setAttribute('aria-label','Play from '+part.slice(1,-1));
+    button.onclick=async()=>{
+      if (active===button && !player.paused) {
+        player.pause();
+        return;
+      }
+      reset();
+      active=button;
+      button.classList.add('playing');
+      button.setAttribute('aria-label','Pause playback');
+      status.textContent='';
+      try {
         player.currentTime=seconds;
-        player.focus();
-        player.play().catch(()=>player.focus());
-      };
-      note.append(button);
-    });
-  };
-  if (player.readyState) linkTimestamps();
-  else player.addEventListener('loadedmetadata',linkTimestamps,{once:true});
+        await player.play();
+      } catch (error) {
+        if (active!==button) return;
+        reset();
+        if (error.name!=='AbortError') status.textContent='Use the recording controls to play this moment.';
+      }
+    };
+    return button;
+  }
+  function link() {
+    if (!Number.isFinite(player.duration) || player.duration<=0) return;
+    const parts=text.split(/(\[\d{1,2}:[0-5]\d\])/);
+    note.replaceChildren(...parts.map((part,i)=>i%2?cue(part):part));
+  }
+  function unavailable() {
+    reset();
+    note.textContent=text;
+    status.textContent='This recording is unavailable. Refresh to check the latest version.';
+  }
+  player.addEventListener('error',unavailable);
+  player.addEventListener('pause',()=>{ if (player.paused) reset(); });
+  if (player.error) unavailable();
+  else if (player.readyState) link();
+  else player.addEventListener('loadedmetadata',link,{once:true});
+}
+
+linkFeedback(document.querySelector('#client-review blockquote'),document.querySelector('#recording > audio'));
+const previousReview=document.querySelector('.revision-feedback');
+if (previousReview) {
+  const audio=previousReview.querySelector('audio');
+  linkFeedback(previousReview.querySelector('.copy'),audio);
+  previousReview.addEventListener('toggle',()=>{ if (!previousReview.open) audio.pause(); });
 }
