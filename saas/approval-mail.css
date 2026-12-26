@@ -1,0 +1,22 @@
+#client-review .mail-invite {
+  padding: .95rem 1rem;
+  margin-block: 1rem;
+  border-radius: 14px;
+  background: #f2f7f5;
+  border: 1px solid #d0e5df;
+}
+#client-review .mail-invite label { margin: .5rem 0; color: var(--ink); }
+#client-review .mail-invite > label { margin-top: 0; }
+#client-review .mail-invite input { font: inherit; font-weight: 500; }
+#client-review .mail-invite input[type=email] { font-size: 1rem; }
+#client-review .mail-invite details { margin: .65rem 0 .85rem; }
+.mail-invite summary { font-size: .86rem; }
+#client-review .mail-invite .mail-check { display: flex; align-items: center; gap: .5rem; font-weight: 550; }
+.mail-invite .mail-check input { margin: 0; width: 1rem; height: 1rem; flex-shrink: 0; accent-color: #195f54; }
+.mail-status { margin: 1rem 0; padding: .9rem 1rem; border-radius: .8rem; font-size: .85rem; color: #184941; background: #eaf6f1; overflow-wrap: anywhere; }
+.mail-status strong svg { vertical-align: text-bottom; margin-right: .25rem; }
+.mail-status ul { padding-left: 1.15rem; margin: .4rem 0 0; }
+.mail-status .link { font-size: .8rem; }
+.mail-mute { text-align: center; margin: 1rem auto; }
+.mail-mute .link { font-size: .85rem; }
+#client-review .mail-help { margin: .6rem 0 1rem; color: var(--muted); font-size: .86rem; }

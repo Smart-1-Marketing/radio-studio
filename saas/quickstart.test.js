@@ -327,3 +327,31 @@ test('inline saves stay with the active login and client route, and validation p
   assert.deepEqual(await (await save(client)).json(),{url:'/spots/2'});
   assert.equal(db.prepare('SELECT count(*) n FROM spots WHERE client=1 AND station=1').get().n,2);
 });
+
+test('the director can compare reads on a producer script without an offer or any local truncation',async t=>{
+  const {directorIdea}=await import('./director-tools.js');
+  const director=t.mock.fn();
+  const {db,post}=await setup(t,{director});
+  const script='My introduction.\n'+'An original line. '.repeat(400)+'Unchanged final words.';
+  const source={...campaign,offer:'',script,pace:'156'};
+  for (const tone of ['conversational','playful','direct']) {
+    const choice=directorIdea(source,tone,15,null,false);
+    assert.deepEqual(choice,{copy:script,performanceOnly:true});
+  }
+  const withOffer={...source,offer:'Guest signing on Saturday.'};
+  assert.equal(directorIdea(withOffer,'direct',30,null,true).copy,script);
+  assert.match(directorIdea(withOffer,'direct',30,null,false).copy,/Guest signing/);
+  assert.deepEqual(directorIdea(source,'direct',30,{direct:'A fresh read.'},true),
+    {copy:'A fresh read.',performanceOnly:false});
+  const fields={...source,request_id:token(),tone:'direct',production:JSON.stringify({tone:'direct',bed:'drive',voice:'warm'})};
+  assert.equal((await post({...fields,script:''})).status,400);
+  assert.equal((await post({...fields,script:'X'.repeat(8001)})).status,400);
+  assert.equal((await post(fields)).status,303);
+  const saved=db.prepare('SELECT s.script,s.brief,d.tone,d.bed,d.voice FROM spots s JOIN spot_directions d ON d.spot=s.id').get();
+  assert.equal(saved.script,script);
+  assert.match(saved.brief,/See the saved script/);
+  assert.ok(saved.brief.length<=4000);
+  assert.deepEqual([saved.tone,saved.bed,saved.voice],['direct','drive','warm']);
+  assert.equal(director.mock.callCount(),0);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM writing_usage').get().n,0);
+});

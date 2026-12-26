@@ -1,5 +1,6 @@
 import { rateLimit } from 'express-rate-limit';
 import { sendCollectionZip } from './approval-export.js';
+import { trackDelivery } from './launch-metrics.js';
 import { token, transaction } from './db.js';
 import { publicBrand } from './branding.js';
 import { reviewPage, qrLink, shareDraft } from './handoff.js';
@@ -45,6 +46,7 @@ function collectionExport(db,producer) {
     message:'Several downloads were requested. Try again in a minute or download each spot individually.'});
   return [select,limit,(req,res)=>{
     const {key,items}=res.locals.collection;
+    if (!producer) trackDelivery(db,req,res,items.map(item=>item.take));
     sendCollectionZip(req,res,items,({item,take})=>{
       if (producer && !session.get(req.sessionHash,req.station.id,Date.now())) return;
       return file.get(key,Date.now(),item,take);
@@ -113,6 +115,7 @@ export function publicApprovals(app,db,{sendAudio,decideReview}) {
   for (const action of ['audio','download']) app.get(route+'/:item/'+action,(req,res)=>{
     const row=item(req,recording);
     if (action==='download' && row.decision!=='approved') fail(403,'Approve this recording to download it.');
+    if (action==='download') trackDelivery(db,req,res,[row.id]);
     sendAudio(req,res,row,action==='download');
   });
   app.post(route+'/:item',(req,res)=>{

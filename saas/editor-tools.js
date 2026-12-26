@@ -80,12 +80,23 @@ if (words) {
       }
     });
   }
+  function lockMail() {
+    const locked=dirty() || words.readOnly;
+    const create=document.querySelector('#campaign button');
+    if (create) {
+      create.disabled=locked;
+      create.nextElementSibling.hidden=!locked;
+    }
+    for (const field of document.querySelectorAll('#client-review .mail-invite :is(button,input,select)'))
+      field.disabled = locked;
+  }
   function updateTiming() {
     const changed = dirty();
     practice.disabled = words.readOnly || !words.value.trim();
     for (const load of earlier) load.disabled=words.readOnly || changed;
     const controls = document.querySelector('#record-actions');
     if (controls) controls.disabled = changed;
+    lockMail();
     const link = document.querySelector('.record-link');
     if (link) link.hidden = changed;
     form.querySelector('button:not([type])').disabled = !changed;
@@ -141,6 +152,7 @@ if (words) {
   };
   const protect = ()=>{
     practice.disabled = words.readOnly || !words.value.trim();
+    lockMail();
     undo.disabled = words.readOnly;
     for (const load of earlier) load.disabled=words.readOnly || dirty();
     document.querySelector('#restore-copy').disabled = words.readOnly;

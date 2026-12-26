@@ -138,7 +138,7 @@ function specClient(spot,clients) {
   </details></section>`;
 }
 
-export function editor(station,spot,{direction,options,canWrite,clients,audio,revisions,fields,recorded,saved,notice,brand,edition,draftKey,feedback,clientPanel,snap,sourceNote,parentKey,history}) {
+export function editor(station,spot,{campaign,direction,options,canWrite,clients,audio,revisions,fields,recorded,saved,notice,brand,edition,draftKey,feedback,clientPanel,snap,sourceNote,parentKey,history}) {
   const words = countWords(spot.script);
   const client = clients.find(c=>c.id===spot.client);
   const path = '/spots/'+spot.id;
@@ -153,7 +153,7 @@ export function editor(station,spot,{direction,options,canWrite,clients,audio,re
       <span class="state${done?' state-approved':changes?' state-changes':recorded?' state-review':''}">${state}</span></div>`;
   if (station.expired) return page(spot.title,`${header}<div class="production-space">
     <div><section><h2>Your script</h2><p class="copy">${esc(spot.script) || 'No script saved.'}</p></section>
-    ${audio}${clientPanel}${snap}</div>
+    ${audio}${clientPanel}${snap}${campaign || ''}</div>
     <aside><section><h2>Brief</h2><p class="copy">${esc(spot.brief)}</p></section>
     ${options.length ? '<section><h2>Script options</h2>'+options.map(o=>`<h3>${esc(o.label)}</h3><p class="copy">${esc(o.script)}</p>`).join('')+'</section>' : ''}
     ${history?'<section>'+history+'</section>':''}${revisions}</aside></div>`,station,{library:true});
@@ -206,7 +206,7 @@ export function editor(station,spot,{direction,options,canWrite,clients,audio,re
       <aside class="spot-sidebar">
         <div class="step-line">${stage('Script',1,!!spot.script,'script')}${stage('Voice',2,recorded,'recording')}${stage('Review',3,done,recorded?'client-review':'')}</div>
         ${!spot.client?specClient(spot,clients):''}
-        ${snap}${clientPanel}
+        ${snap}${clientPanel}${campaign || ''}
         ${history?'<section>'+history+'</section>':''}
         ${revisions}
       </aside>

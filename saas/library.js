@@ -38,13 +38,15 @@ export function registerLibrary(app,db) {
 
   const stationLibrary = db.prepare(`
     SELECT s.id,s.title,s.client,s.target,v.edition,c.name AS advertiser,t.id AS take,t.review,t.expires,t.decision,
-           a.touched,o.favorite,o.archived,r.expires AS waiting,length(trim(s.script))>0 AS scripted,
+           p.id AS campaign,a.touched,o.favorite,o.archived,r.expires AS waiting,length(trim(s.script))>0 AS scripted,
            instr(lower(s.script),lower(?))>0 AS script_match
     FROM spots s
     LEFT JOIN clients c ON c.station=s.station AND c.id=s.client
     LEFT JOIN snap_requests r ON r.spot=s.id
     LEFT JOIN take_status t ON t.spot=s.id AND t.version=s.version
     LEFT JOIN spot_versions v ON v.spot=s.id
+    LEFT JOIN campaign_items i ON i.spot=s.id
+    LEFT JOIN campaigns p ON p.id=i.campaign AND p.station=s.station
     LEFT JOIN spot_activity a ON a.spot=s.id
     LEFT JOIN spot_organization o ON o.spot=s.id
     WHERE s.station=?
@@ -85,6 +87,7 @@ function linkFor(s) {
 
 function row(s,station,filter) {
   const open = '/spots/'+s.id;
+  const campaign = s.campaign?` <a class="library-campaign" href="/campaigns/${s.campaign}" aria-label="View campaign for ${esc(s.title)}">View campaign</a>`:'';
   const toggle = (field,label,glyph)=>`<form method="post" action="/library/${s.id}/organize">
     ${Object.entries({...filter,field,value:s[field]?0:1}).map(([k,v])=>`<input type="hidden" name="${k}" value="${esc(v)}">`).join('')}
     <button class="library-tool" title="${label}" aria-label="${label} · ${esc(s.title)}" aria-pressed="${Boolean(s[field])}">${icon(glyph,18)}</button></form>`;
@@ -93,7 +96,7 @@ function row(s,station,filter) {
       <audio preload="none" src="${open}/audio?take=${encodeURIComponent(s.take)}"></audio>`
     : `<span class="paper-icon">${icon(s.waiting>Date.now()?'mic':'script')}</span>`}
     <div class="track"><a class="spot-title" href="${open}">${esc(s.title)}</a>
-      <small>${s.client?`<a href="/clients/${s.client}">${esc(s.advertiser)}</a>`:'Spec spot'} · :${s.target}${s.edition?' · V'+s.edition:''}</small>
+      <small>${s.client?`<a href="/clients/${s.client}">${esc(s.advertiser)}</a>`:'Spec spot'} · :${s.target}${s.edition?' · V'+s.edition:''}${campaign}</small>
       ${s.take?'<div class="audition-flow" hidden><input type="range" min="0" max="1000" value="0" aria-label="Playback position"><output></output></div>':''}
     </div>
     <span class="state state-${s.state}">${states[s.state]}</span>

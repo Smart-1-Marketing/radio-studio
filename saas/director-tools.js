@@ -1,6 +1,21 @@
 import { sample, shorter, timing } from './quickstart-tools.js';
 import { directions, beds, reads, interpret, productionChoice } from './direction.js';
 
+const performance={
+  conversational:'Speak to one listener. Leave a beat after the business name and soften the last line.',
+  playful:'Start with a smile. Pause just before the key phrase and lift your energy on the finish.',
+  direct:'Lead with confidence. Stress the action words and slow down for dates or contact details.'
+};
+
+export function directorIdea(source,tone,target,generated,keepWords) {
+  if (generated) return {copy:generated[tone],performanceOnly:false};
+  // The producer’s full text stays separate from the much shorter offer field.
+  if (source.script.trim() && (!source.offer || keepWords))
+    return {copy:source.script,performanceOnly:true};
+  const args=[tone,source.advertiser,source.offer,source.cta,target,0,source.disclaimer];
+  return {copy:shorter(sample(...args),source.pace,...args),performanceOnly:false};
+}
+
 export function setupDirector({brief,apply,research}) {
   const dialog=document.getElementById('director');
   if (!dialog?.showModal) return;
@@ -8,6 +23,18 @@ export function setupDirector({brief,apply,research}) {
   const launch=find('open'), form=find('form'), prompt=find('prompt'), write=find('write');
   const voice=find('voice'), music=find('music'), length=find('length'), status=find('status');
   const panels=[...dialog.querySelectorAll('article')];
+  const words=document.createElement('details');
+  const summary=document.createElement('summary');
+  const original=document.createElement('p');
+  original.className='copy';
+  summary.textContent='Read my original script';
+  words.append(summary,original);
+  form.append(words);
+  const keep=document.createElement('select');
+  keep.append(new Option('Use my brief for sample scripts','brief'),new Option('Keep my words and compare reads','script'));
+  const label=document.createElement('label');
+  label.append('Studio previews',keep);
+  form.querySelector('.dir-choices').after(label);
   let source,recommend,generated,pending,playing;
   const track=new Audio();
   function stop() {
@@ -32,23 +59,22 @@ export function setupDirector({brief,apply,research}) {
   function paint() {
     stop();
     const target=Number(length.value);
-    let tooLong=0;
+    let tooLong=0,originalRead=false;
     const choice=recommend;
     for (const panel of panels) {
       const tone=panel.dataset.tone;
       const plan=productionChoice(tone,voice.value,music.value);
-      const args=[tone,source.advertiser,source.offer,source.cta,target,0,source.disclaimer];
-      const draft=generated?.[tone] || sample(...args);
-      const copy=generated?draft:shorter(draft,source.pace,...args);
+      const {copy,performanceOnly}=directorIdea(source,tone,target,generated,keep.value==='script');
+      originalRead=performanceOnly;
       const read=timing(copy,target,source.pace);
       if (read.over) tooLong++;
       const selected=tone===choice;
       panel.classList.toggle('recommended',selected);
-      panel.querySelector('.dir-tag').textContent=selected?'Recommended':generated?'AI script':'Studio sample';
+      panel.querySelector('.dir-tag').textContent=selected?'Recommended':generated?'AI script':performanceOnly?'Your script':'Studio sample';
       const clock=panel.querySelector('output');
       clock.classList.toggle('over',read.over);
       clock.textContent='~'+Math.ceil(read.seconds)+'s / '+target+'s · '+read.words+' words';
-      panel.querySelector('p').textContent=copy;
+      panel.querySelector('p').textContent=performanceOnly?performance[tone]:copy;
       panel.querySelector('strong').textContent=plan.voice==='natural'?directions[tone].voice:reads[plan.voice]+' read';
       const preview=panel.querySelector('.dir-play');
       preview.hidden=plan.bed==='none';
@@ -56,13 +82,15 @@ export function setupDirector({brief,apply,research}) {
       preview.querySelector('span').textContent=preview.dataset.title;
       preview.onclick=()=>listen(preview,plan.bed);
       const pick=panel.querySelector('.dir-use');
+      pick.firstChild.textContent=performanceOnly?'Use this direction ':'Use this script ';
       pick.onclick=()=>{
         if (pending) return;
         dialog.close();
         apply({copy,plan,target});
       };
     }
-    status.textContent=(generated?'AI scripts ready. ':'')+(tooLong?'Read times in orange run long. Shorten the brief or choose a longer spot.':'');
+    status.textContent=(generated?'AI scripts ready. ':originalRead?'Your words stay the same. Choose how they should sound. ':'')+
+      (tooLong?'Read times in orange run long. Shorten the copy or choose a longer spot.':'');
   }
   function update() {
     const requested=interpret(prompt.value,{target:source.target,tone:recommend});
@@ -78,7 +106,7 @@ export function setupDirector({brief,apply,research}) {
     prompt.value=el.dataset.ask;
     update();
   };
-  length.onchange=()=>{ generated=null; paint(); };
+  length.onchange=keep.onchange=()=>{ generated=null; paint(); };
   voice.onchange=music.onchange=paint;
   function busy(value) {
     for (const field of dialog.querySelectorAll('button:not(#dir-close), input, select')) field.disabled=value;
@@ -110,11 +138,17 @@ export function setupDirector({brief,apply,research}) {
   launch.hidden=false;
   launch.onclick=()=>{
     source=brief();
-    if (!source.advertiser || !source.offer || (['spec','new'].includes(source.client) && /^(?:https?:\/\/)?[a-z0-9.-]+\.[a-z]{2,}(?:\/[^\s]*)?$/i.test(source.advertiser))) return research(source);
-    find('context').textContent=source.advertiser+' · '+source.offer;
+    const hasScript=Boolean(source.script.trim());
+    if (!source.advertiser || (!source.offer && !hasScript) || (['spec','new'].includes(source.client) && /^(?:https?:\/\/)?[a-z0-9.-]+\.[a-z]{2,}(?:\/[^\s]*)?$/i.test(source.advertiser))) return research(source);
+    keep.value=hasScript && (source.custom || !source.offer)?'script':'brief';
+    label.hidden=!source.edited || !source.offer || !hasScript;
+    words.open=false;
+    words.hidden=!source.edited || !hasScript;
+    original.textContent=words.hidden?'':source.script;
+    find('context').textContent=source.advertiser+' · '+(source.offer || 'My script');
     prompt.value='';
     generated=null;
-    recommend=interpret(source.offer,{target:source.target,tone:source.tone}).tone;
+    recommend=interpret(source.offer || source.script,{target:source.target,tone:source.tone}).tone;
     length.value=String(source.target);
     voice.value=source.plan?.voice || 'natural';
     music.value=source.plan?.bed || 'auto';

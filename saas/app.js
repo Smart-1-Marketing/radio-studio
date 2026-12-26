@@ -1,3 +1,5 @@
+import { registerCampaigns, campaignPanel } from './campaign.js';
+import { registerApprovalMail } from './approval-mail.js';
 import { registerDirector, applyDirection, directionNote } from './director.js';
 import { publicEdisonVoice, stationEdisonVoice, edisonVoicePanel } from './edison-voice.js';
 import { registerSpecClient } from './spec-client.js';
@@ -39,7 +41,7 @@ const editorTools = readFileSync(new URL('./editor-tools.js', import.meta.url), 
 const day = 86400000;
 const cookie = 'radio_station_session';
 const cookieOpts = { httpOnly: true, sameSite: 'lax', path: '/' };
-const css = ['studio.css','billing.css','suite.css','quickstart.css','record.css','trial.css','production.css','client-studio.css','loudness.css','mix.css','research.css','branding.css','approvals.css','feedback.css','spec-client.css','director.css','edison-voice.css'].map(file=>readFileSync(new URL(file,import.meta.url),'utf8')).join('\n');
+const css = ['studio.css','billing.css','suite.css','quickstart.css','record.css','trial.css','production.css','client-studio.css','loudness.css','mix.css','research.css','branding.css','approvals.css','feedback.css','spec-client.css','director.css','campaign.css','approval-mail.css','edison-voice.css'].map(file=>readFileSync(new URL(file,import.meta.url),'utf8')).join('\n');
 function reject(status, message) { throw Object.assign(new Error(message), { status }); }
 function value(body, key, limit, optional = false) {
   const v = typeof body?.[key] === 'string' ? body[key].trim() : '';
@@ -58,7 +60,7 @@ async function hashPassword(password) {
   return {salt,verifier:(await derive(password,salt,64)).toString('hex')};
 }
 
-export function createApp({ db, origin, writeScripts, researchBusiness, readHomepage, renderVoice, stockReads=renderVoice?['natural']:[], director, edisonVoice, sendReset, sendTrial, trialFetch, billing=null, edisonFetch }) {
+export function createApp({ db, origin, writeScripts, researchBusiness, readHomepage, renderVoice, stockReads=renderVoice?['natural']:[], director, campaignWriter, edisonVoice, sendApprovalMail, sendReset, sendTrial, trialFetch, billing=null, edisonFetch }) {
   initTeam(db);
   initBilling(db);
   initSuite(db);
@@ -225,7 +227,6 @@ export function createApp({ db, origin, writeScripts, researchBusiness, readHome
   registerResearch(app,{db,researchBusiness});
   registerDirector(app,{db,director,sessionStation});
   registerQuickstart(app,{db,researchBusiness,director});
-  registerLibrary(app, db);
   app.get('/spots/new', (req,res) => {
     if (req.station.expired) return res.redirect(303,'/usage');
     const clients = db.prepare(`SELECT c.id,c.name,p.brief_notes FROM clients c
@@ -247,9 +248,12 @@ export function createApp({ db, origin, writeScripts, researchBusiness, readHome
   registerSpecClient(app,db);
   stationAudio(app, db, renderVoice, stockReads);
   registerMixSave(app,db);
+  registerApprovalMail(app,{db,origin,sendApprovalMail});
   stationSnap(app,db,origin);
   stationEdisonVoice(app,db,origin,edisonVoice);
   stationRevisions(app, db);
+  registerCampaigns(app,{db,writer:campaignWriter,sessionStation});
+  registerLibrary(app, db);
   app.get('/spots/:id',(req,res) => {
     if (!req.spot.client && req.spot.version===1 && req.spot.brief.includes('\n') &&
         db.prepare('SELECT 1 FROM quickstart_requests WHERE station=? AND spot=?').get(req.station.id,req.spot.id)) {
@@ -274,12 +278,13 @@ export function createApp({ db, origin, writeScripts, researchBusiness, readHome
     req.spot.direction=applyDirection(db,req.spot);
     req.spot.stockReads=stockReads;
     res.send(editor(req.station, req.spot, {
+      campaign:campaignPanel(db,req.spot,req.station.expired,Boolean(campaignWriter)),
       direction:directionNote(req.spot.direction,stockReads),
       parentKey:version && req.query.saved==='script' ? digest(req.sessionHash+'-draft-'+version.source) : '',
       brand, edition, draftKey:digest(req.sessionHash+'-draft-'+req.spot.id),
-      notice: req.station.expired ? '' : profileNotice+(quotaNotice(db,req.station.id,{writing:writeScripts && !options,render:Boolean(renderVoice && req.spot.script)}) || ''),
+      notice: req.station.expired ? '' : profileNotice+(quotaNotice(db,req.station.id,{writing:writeScripts && !options,render:Boolean((renderVoice || edisonVoice) && req.spot.script)}) || ''),
       clients, options: JSON.parse(options || '[]'), canWrite: Boolean(writeScripts),
-      ...audioPanel(db,req.spot,origin,Boolean(renderVoice),req.station.expired),
+      ...audioPanel(db,req.spot,origin,Boolean(renderVoice),req.station.expired,Boolean(sendApprovalMail)),
       snap:edisonVoicePanel(db,req.spot,recorded,req.station.expired,edisonVoice)+snapPanel(db,req.spot,recorded,req.station.expired),
       history:scriptHistory(db,req.spot),
       revisions: revisionPanel(db,req.spot,req.station.expired),

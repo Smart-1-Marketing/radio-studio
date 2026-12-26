@@ -134,6 +134,8 @@ section.library-panel { padding:0; margin-top:1.4rem; }
 .library-panel .library-row .state { justify-self:start; }
 .track .spot-title { display:inline-block; letter-spacing:-.02em; font-size:1.02rem; font-weight:800; }
 .track small,.row-date { font-size:.8rem; color:var(--muted); margin-top:.15rem; }
+.track .library-campaign { display:inline-block; margin-inline-start:.35rem; font-weight:700; color:#12645d; line-height:1.5rem; }
+.track .library-campaign:hover { color:#ad401b; }
 .row-tools,.audition-flow { display:flex; align-items:center; gap:.35rem; justify-content:flex-end; }
 .library-panel .row-tools form { margin:0; }
 button.library-tool,a.library-tool { color:var(--muted); display:grid; place-items:center; padding:0; background:transparent; min-width:32px; min-height:36px; border:0; border-radius:8px; }

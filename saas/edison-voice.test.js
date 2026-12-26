@@ -274,11 +274,31 @@ test('a preview counts against storage until revoked and owner controls work dur
   assert.equal(provider.remove.mock.callCount(),1);
 });
 
-test('a full workspace clears the preview and deletes its provider model',async t=>{
-  const {db,invite,send,row,provider}=await setup(t);
-  const key=await invite();
+function fillStorage(db) {
   db.function('length',value=>value instanceof Uint8Array && value.length===1 ? audioLimit : value?.length ?? null);
   db.prepare("INSERT INTO takes(spot,id,version,mime,audio) VALUES(1,?,1,'audio/mpeg',?)").run(token(),Buffer.alloc(1));
+}
+
+test('a full workspace blocks preview creation without using the invitation or allowance',async t=>{
+  const {db,invite,send,row,provider,usage,personal,call}=await setup(t);
+  const key=await invite();
+  fillStorage(db);
+  assert.equal((await send(key)).status,409);
+  assert.equal(usage(),0);
+  assert.equal(provider.clone.mock.callCount(),0);
+  assert.equal(row().state,'invited');
+  assert.equal(row().credential,digest(key));
+  db.exec('DELETE FROM takes');
+  assert.equal((await send(key)).status,200);
+  assert.equal(usage(),1);
+  assert.equal((await call('revoke',personal)).status,200);
+  assert.equal(audioBytes(db,1),0);
+});
+
+test('a concurrent upload filling storage while generating a preview deletes the provider model',async t=>{
+  const {db,invite,send,row,provider}=await setup(t);
+  const key=await invite();
+  provider.speak.mock.mockImplementationOnce(async()=>{fillStorage(db);return Buffer.from('preview');});
   assert.equal((await send(key)).status,502);
   assert.equal(row().preview,null);
   assert.equal(row().state,'revoked');

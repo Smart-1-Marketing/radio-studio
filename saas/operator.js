@@ -4,6 +4,7 @@ import { billingCustomer } from './billing-store.js';
 import { createPairing, disconnectSuite, suiteLink } from './suite-store.js';
 import { resolveTrialRequest, trialQueue } from './trial-requests.js';
 import { esc, page } from './views.js';
+import { registerLaunch } from './launch.js';
 
 export function initOperator(db) {
   db.exec(`CREATE TABLE IF NOT EXISTS station_operators(
@@ -83,6 +84,7 @@ function dashboard(db,station,result) {
   const workspace = s => `<strong>${esc(s.name)}</strong> <small>${esc(s.email)}</small>`;
   const expired = ends => ends !== null && ends <= now;
   return page('Studio admin',`
+    <a class="button light" href="/operator/launch">Launch dashboard</a>
     ${result==='approved'?'<p role="status" class="notice">Request approved.</p>':
       result==='dismissed'?'<p role="status" class="notice">Trial request dismissed.</p>':
       result==='disconnected'?'<p role="status" class="notice">Workspace disconnected from EDISON and Smart 1 Suite.</p>':
@@ -90,7 +92,7 @@ function dashboard(db,station,result) {
     ${freeMiB<160?'<p class="quota-warning" role="alert">Shared storage is low. '+freeMiB+' MiB free. Increase disk capacity soon to keep all studios recording.</p>':''}
     <section><div class="section-heading"><h2>Pending requests</h2><span class="counter">${requests.length}</span></div>
       ${requests.length ? `<p>Approvals take effect immediately. Activation removes the trial end date. No payment is collected.</p>
-        <ul class="client-list">${requests.map(r => `<li>${workspace(r)}
+        <ul class="client-list">${requests.map(r => `<li id="pending-${r.id}">${workspace(r)}
           <small>Requested ${new Date(r.requested).toUTCString()}</small>
           ${r.kind !== 'activate' && expired(totals.get(r.station).trialEnds)
             ? `<p>${actions[r.kind]} · Awaiting activation</p>`
@@ -108,7 +110,7 @@ function dashboard(db,station,result) {
         const {writing,render,audioBytes,trialEnds,people,clients,spots,recordings,subscription} = totals.get(s.id);
         const plan = subscription ? 'Subscription · '+esc(subscription.status)+(subscription.periodEnd?' · Period ends '+new Date(subscription.periodEnd).toUTCString():'')
           : trialEnds === null ? 'Active' : (expired(trialEnds) ? 'Trial ended ' : 'Trial ends ')+new Date(trialEnds).toUTCString();
-        return `<li>${workspace(s)}<small>#${s.id} · ${plan}</small>
+        return `<li id="workspace-${s.id}">${workspace(s)}<small>#${s.id} · ${plan}</small>
           <small>Team size · ${people} · Clients · ${clients} · Spots and versions · ${spots} · Recordings · ${recordings}</small>
           <small>Script batches · ${writing.used} today · ${writing.extra} extra left</small>
           <small>Voice attempts · ${render.used} today · ${render.extra} extra left</small>
@@ -119,6 +121,7 @@ function dashboard(db,station,result) {
 }
 
 export function registerOperator(app,db,origin='') {
+  registerLaunch(app,db,isOperator);
   app.use('/admin',(req,res,next) => {
     if (!isOperator(db,req.station)) return res.sendStatus(403);
     next();
