@@ -146,10 +146,14 @@ function enrollment(mic) {
   const manage=byId('manage'),stop=byId('stop'),identity=byId('identity');
   const personal=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,'0')).join('');
   let key=location.hash.slice(1) || history.state?.voiceKey;
+  let fallback=location.hash ? undefined : history.state?.voiceInvite;
   let receipt, busy=false, ended=false;
-  function use(value) {
+  function use(value,invite) {
+    // The server switches to a speaker-only link when the upload arrives.
+    // A reload during that handoff needs both possibilities in this tab.
+    history.replaceState({voiceKey:value,voiceInvite:invite},'','/voice');
     key=value;
-    history.replaceState({voiceKey:key},'','/voice');
+    fallback=invite;
   }
   async function request(path,body,extra={}) {
     const response=await fetch('/voice/'+path,{method:'POST',body,headers:{'X-Voice-Key':key,...extra},
@@ -157,12 +161,13 @@ function enrollment(mic) {
     if (!response.ok) {
       let warning='Could not complete this step. Open your private link to check its status.';
       if (response.status===410) warning='This link is closed. Ask the studio for a new invitation.';
+      else if (response.status===409 && path==='reading') warning='The studio needs space for your preview. Ask them to check storage and then try again.';
       else if (response.status===429) warning='The studio has reached its limit. Please try again later.';
       else if (response.status===403) warning='Check your name, permissions and studio access.';
       else if (response.status===400) warning='Try a clear reading of 30 to 90 seconds.';
       else if (response.status===422) warning='The voice provider needs more verification. The voice was not enabled.';
       else if (response.status===502) warning='The preview failed. Ask the studio for a new invitation.';
-      throw new Error(warning);
+      throw Object.assign(new Error(warning),{status:response.status});
     }
     return response;
   }
@@ -219,13 +224,26 @@ function enrollment(mic) {
     }
   }
   async function open() {
-    await display(await (await request('open')).json());
+    let data;
+    try {
+      data=await (await request('open')).json();
+    } catch (error) {
+      // Try the invitation only after a definite rejection of the new link.
+      // Never resubmit the reading to recover an interrupted preview.
+      if (!fallback || error.status!==410) throw error;
+      data=await (await request('open',undefined,{'X-Voice-Key':fallback})).json();
+      use(fallback);
+    }
+    if (fallback) use(key);
+    if (data.state!=='invited' && mic.audio()) mic.discard();
+    await display(data);
+    return data.state;
   }
   if (!/^[a-f0-9]{64}$/.test(key)) {
     stage.textContent='Open the complete private link sent by your studio.';
     return;
   }
-  use(key);
+  use(key,fallback);
   create.onsubmit=async event=>{
     event.preventDefault();
     if (busy || !mic.audio()) return;
@@ -236,18 +254,26 @@ function enrollment(mic) {
     result.textContent='Creating your private preview. This may take about a minute…';
     const label=create.elements.speaker.value.trim();
     try {
-      const promise=request('reading',reading,{'Content-Type':'audio/wav','X-Voice-Consent':'edison-voice-v1',
-        'X-Voice-Name':encodeURIComponent(label),'X-Voice-Personal':next});
-      const response=await promise;
+      if (fallback && await open()!=='invited') return;
+      use(next,key);
+      const response=await request('reading',reading,{'Content-Type':'audio/wav','X-Voice-Consent':'edison-voice-v1',
+        'X-Voice-Name':encodeURIComponent(label),'X-Voice-Personal':next,'X-Voice-Key':fallback});
+      const data=await response.json();
       use(next);
       mic.discard();
-      await display(await response.json());
+      await display(data);
     } catch (error) {
-      // Recover the speaker-only link if the request arrived but its reply was lost.
-      const previous=key;
-      if (error instanceof TypeError) {
-        use(next);
-        try { await open(); return; } catch { use(previous); }
+      if (fallback) {
+        if (error.status>=400 && error.status<500 && error.status!==410) use(fallback);
+        else {
+          try { if (await open()!=='invited') return; }
+          catch (recovery) {
+            if (recovery.status!==410) {
+              result.textContent='We couldn’t confirm the preview. Reconnect and reload this tab to check it.';
+              return;
+            }
+          }
+        }
       }
       warning(error);
     } finally {

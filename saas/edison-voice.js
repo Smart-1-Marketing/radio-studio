@@ -80,6 +80,7 @@ export function edisonVoicePanel(db,spot,recorded,expired,provider) {
 const closed='This Edison Voice invitation is closed. Ask the studio for a new link.';
 const unavailable='Edison Voice is unavailable. Contact the studio before trying again.';
 const lowerLimit=30;
+const previewLimit=512*1024;
 const tools='<script type="module" src="/edison-voice-tools.js"></script>';
 const date=time=>new Date(time).toISOString().slice(0,10);
 const providerRequired=provider=>{ if (!provider) fail(503,unavailable); };
@@ -259,6 +260,9 @@ function installSpeaker(app,db,provider) {
     const voice=transaction(db,()=>{
       const v=ready(req,'invited');
       if (signer!==v.speaker) fail(403,'Confirm your name as shown in the invitation.');
+      // Leave the invitation and allowance intact if the studio is already full.
+      // Check actual bytes again after synthesis in case another upload finishes.
+      requireAudioSpace(db,v.station,null,previewLimit);
       reserveUsage(db,v.station,'render');
       // Move control from the studio invitation to a speaker-only credential
       // before contacting the provider. Never persist the microphone bytes.
@@ -278,7 +282,7 @@ function installSpeaker(app,db,provider) {
       building();
       if (remote.needsVerification!==false) fail(422,'The provider requires additional verification. This voice was not enabled.');
       const audio=await provider.speak(remote.id,previewLine);
-      if (!Buffer.isBuffer(audio) || audio.length<1 || audio.length>512*1024) throw new Error('Invalid preview.');
+      if (!Buffer.isBuffer(audio) || audio.length<1 || audio.length>previewLimit) throw new Error('Invalid preview.');
       transaction(db,()=>{
         building();
         requireAudioSpace(db,voice.station,null,audio.length);

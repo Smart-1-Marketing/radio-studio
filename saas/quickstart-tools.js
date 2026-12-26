@@ -20,7 +20,7 @@ const sentence = text => /[.!?…]["”’]?$/.test(text) ? text : text+'.';
 
 // These are editorial prompts, not claims about a client. Keep each brief field
 // whole, even when the copy alone takes more time than the requested slot.
-function framing(tone,offer,hook) {
+export function framing(tone,offer,hook) {
   const event = /\b(?:festival|event|concert|grand opening|workshop|meet the|meet local|fair|live show|class|join us|open house|tour)\b/i.test(offer);
   const sale = /\b(?:save|deal|buy|get .+ free|sale|discount|half price|percent off)\b|%\s*off/i.test(offer);
   const booking = /\b(?:appointments?|booking|book now|consultation|schedule|estimate|inspection)\b/i.test(offer);
@@ -457,8 +457,9 @@ export function start(form,setupSave) {
     byId('start-name').hidden=saved;
     advertiser.disabled=saved;
     advertiser.required=!saved;
-    offer.required=!custom;
-    byId('start-extra').hidden=!custom;
+    const scriptOnly=custom || Boolean(edits.get(style())?.text.trim());
+    offer.required=!scriptOnly;
+    byId('start-extra').hidden=!scriptOnly;
     const {pronunciation,disclaimer}=profile();
     const guide=byId('start-pronunciation');
     guide.hidden=!pronunciation;
@@ -678,9 +679,15 @@ export function start(form,setupSave) {
   if (!demo) import('./director-tools.js').then(({setupDirector})=>{
     setupDirector({
       brief:()=>({client:client.value,advertiser:fields().name,offer:offer.value.trim(),cta:cta.value.trim(),
+        custom:style()==='custom',edited:edits.has(style()),
         target:target(),tone:style()==='custom'?'conversational':style(),script:script.value,
         pace:pace.value,disclaimer:profile().disclaimer||'',plan:production}),
       research:({advertiser:name})=>{
+        if (!name && script.value.trim()) {
+          byId('demo-result').textContent='Enter the business name or choose a client, then open Commercial Director.';
+          advertiser.focus();
+          return;
+        }
         const site=!fields().saved && /^(?:https?:\/\/)?[a-z0-9.-]+\.[a-z]{2,}(?:\/[^\s]*)?$/i.test(name);
         const open=byId('research-open');
         if (!open.hidden && (site || !offer.value.trim())) {
@@ -736,6 +743,15 @@ export function start(form,setupSave) {
       }
     });
   }).catch(()=>{ /* Keep editing available if the optional helper cannot load. */ });
+  // Native maxlength handling can silently drop the closing terms of a paste.
+  script.addEventListener('paste',event=>{
+    const text=event.clipboardData?.getData('text/plain')?.replace(/\r\n?/g,'\n');
+    if (!text || script.maxLength<0) return;
+    const available=script.maxLength-script.value.length+script.selectionEnd-script.selectionStart;
+    if (text.length<=available) return;
+    event.preventDefault();
+    byId('demo-result').textContent='Paste canceled. Shorten the script to 8,000 characters or fewer. Your draft is unchanged.';
+  });
   script.addEventListener('input',remember);
   form.addEventListener('input',event=>{
     if (event.target.closest('#reuse-facts')) {

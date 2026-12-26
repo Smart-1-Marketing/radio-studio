@@ -1,5 +1,6 @@
 import 'dotenv/config';
-import { createDirector, stockVoices } from './director.js';
+import { createApprovalSender, startApprovalWorker } from './approval-mail.js';
+import { createDirector, createCampaignWriter, stockVoices } from './director.js';
 import { createEdisonVoice } from './edison-voice.js';
 import { openDatabase, issueInvite } from './db.js';
 import { createResetSender, initRecovery, ownerRescue } from './recovery.js';
@@ -42,7 +43,9 @@ if (process.argv[2] === 'check-billing') {
     throw new Error('Set RADIO_SAAS_URL to the public HTTPS origin.');
   const researchBusiness = createResearchProvider({key:process.env.OPENAI_API_KEY,model:process.env.RADIO_SAAS_RESEARCH_MODEL});
   const writeScripts = process.env.OPENAI_API_KEY ? (await import('../src/services/openai.js')).writeScripts : null;
-  const director=createDirector({key:process.env.OPENAI_API_KEY,model:process.env.RADIO_SAAS_DIRECTOR_MODEL});
+  const writerOptions={key:process.env.OPENAI_API_KEY,model:process.env.RADIO_SAAS_DIRECTOR_MODEL};
+  const director=createDirector(writerOptions);
+  const campaignWriter=createCampaignWriter(writerOptions);
   const voices=stockVoices(process.env);
   let renderVoice;
   if (process.env.ELEVENLABS_API_KEY && process.env.RADIO_SAAS_VOICE_ID) {
@@ -54,5 +57,7 @@ if (process.argv[2] === 'check-billing') {
   }
   const billing = startBilling();
   if (billing?.live && url.protocol!=='https:') throw new Error('Live billing requires an HTTPS origin.');
-  createApp({db,billing,director,stockReads:Object.keys(voices),edisonVoice:createEdisonVoice(),origin:url.origin,researchBusiness,writeScripts,renderVoice,sendReset:createResetSender()}).listen(port, () => console.log('Radio Studio workspace at ' + url.origin));
+  const sendApprovalMail=createApprovalSender();
+  createApp({db,billing,director,campaignWriter,sendApprovalMail,stockReads:Object.keys(voices),edisonVoice:createEdisonVoice(),origin:url.origin,researchBusiness,writeScripts,renderVoice,sendReset:createResetSender()}).listen(port, () => console.log('Radio Studio workspace at ' + url.origin));
+  startApprovalWorker({db,origin:url.origin,sendApprovalMail});
 }

@@ -1,0 +1,30 @@
+#campaign h2,.cp-link,.cp-top,#campaign fieldset,#campaign fieldset label,#campaign .cp-check {display:flex;align-items:center;gap:.5rem}
+.cp-link {padding:.65rem .25rem;border-bottom:1px solid var(--line);font-weight:700;overflow-wrap:anywhere}
+.cp-link svg {flex:none}
+.cp-link svg:last-child {margin-left:auto}
+#campaign fieldset {border:0;margin:.9rem 0;flex-wrap:wrap;padding:0;justify-content:space-between}
+#campaign legend {font-weight:700}
+#campaign label span {color:var(--muted);font-weight:400;font-size:.8rem}
+#campaign label {margin-top:.75rem}
+#campaign input[type=checkbox] {width:1.15rem;height:1.15rem;min-height:0;accent-color:#116059;margin:0}
+#campaign small[hidden] {display:none}
+#campaign summary {font-weight:650}
+.cp-page {max-width:75rem;margin:auto}
+.cp-page .eyebrow {margin-top:2.25rem}
+.cp-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));gap:1.25rem;margin-block:2rem;align-items:start}
+.cp-grid article {display:flex;flex-direction:column;min-width:0;background:var(--paper);border-radius:1rem;border:1px solid var(--line);overflow:hidden;box-shadow:0 5px 14px #142b3508}
+.cp-grid article:only-child {max-width:46rem}
+.cp-top {background:var(--ink);color:white;padding:1.35rem;justify-content:space-between}
+.cp-top h2 {margin:0;font:800 2.5rem/1 var(--display);letter-spacing:-.06em}
+.cp-top span {font:500 1rem var(--mono);letter-spacing:0}
+.cp-top strong {border-radius:1rem;font-size:.77rem;color:#b3f5d6;background:#ffffff12;padding:.3rem .7rem}
+.cp-meter {padding:1rem 1.35rem;background:#ebf6f1;color:#155850}
+.cp-meter.over {background:#ffefdf;color:#813703}
+.cp-meter progress {display:block;width:100%;accent-color:currentColor;height:.65rem;margin-bottom:.3rem}
+.cp-meter small {color:inherit;font:600 .8rem var(--mono)}
+.cp-grid .copy {padding:1.3rem;margin:0;line-height:1.63}
+.cp-grid audio {width:calc(100% - 2.6rem);margin:0 1.3rem 1rem}
+.cp-grid .button {margin:0 1.3rem 1.3rem}
+.cp-share {display:flex;flex-wrap:wrap;align-items:center;gap:1rem}
+.cp-share button {background:#ffa263;color:var(--ink);border-color:transparent}
+.cp-share button:hover {background:#ffb984}

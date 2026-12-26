@@ -1,9 +1,11 @@
 import { reads } from './direction.js';
 import { publicApprovals, activeBoards } from './approvals.js';
+import { trackDelivery } from './launch-metrics.js';
 import { publicBrand } from './branding.js';
 import { loudnessPanel } from './loudness.js';
 import { mixPanel } from './mix.js';
 import { baseName, initHandoff, registerExports, handoffPanel, reviewPage, previousFeedback } from './handoff.js';
+import { publicApprovalMail, approvalDecision, mutePanel } from './approval-mail.js';
 import { savedAudioTools } from './audio-view.js';
 import express from 'express';
 import { readFileSync } from 'node:fs';
@@ -136,7 +138,7 @@ function protectedTake(db,take) {
   return take?.decision==='approved' || (take?.review && take.expires>Date.now()) || (take && (take.boards ?? activeBoards(db,take.id)).length>0);
 }
 
-export function audioPanel(db,spot,origin,canRender,expired=false) {
+export function audioPanel(db,spot,origin,canRender,expired=false,mailEnabled=false) {
   if (expired && !spot.script) return {audio:'',clientPanel:''};
   if (!spot.script) return {audio:'<section id="recording"><h2>Audio</h2><p>Save your script to record a take.</p></section>',clientPanel:''};
   const take = db.prepare('SELECT id,review,expires,decision,note FROM takes WHERE spot=?').get(spot.id);
@@ -144,7 +146,7 @@ export function audioPanel(db,spot,origin,canRender,expired=false) {
   const current = controls(spot,take);
   const path = '/spots/'+spot.id;
   const blend = take && db.prepare('SELECT s.id FROM mixed_recordings m LEFT JOIN takes t ON t.id=m.source LEFT JOIN spots s ON s.id=t.spot AND s.station=? WHERE m.take=?').get(spot.station,take.id);
-  const panel = take ? handoffPanel(db,spot,take,origin,current,expired) : '';
+  const panel = take ? handoffPanel(db,spot,take,origin,current,expired,mailEnabled) : '';
   const player = take ? `<audio aria-label="Saved recording" controls preload="metadata" src="${path}/audio?take=${encodeURIComponent(take.id)}"></audio>
     <a href="${path}/audio?download=1&amp;take=${encodeURIComponent(take.id)}" download>Download recording</a>${savedAudioTools(spot,take)}${loudnessPanel(spot,take)}` : '';
   if (expired) return {feedback:take,audio:take ? `<section id="recording"><h2>Recording</h2>${player}</section>` : '',clientPanel:panel};
@@ -190,11 +192,13 @@ function decideReview(db,body,lookup) {
       .run(decision,decision==='changes'?note:null,id);
     if (!saved.changes) fail(409,'This review has already closed. Refresh the review page.');
     db.prepare('INSERT OR REPLACE INTO review_signoffs(take,reviewer,decided) VALUES (?,?,?)').run(id,reviewer.trim(),Date.now());
+    approvalDecision(db,id,decision);
   });
 }
 
 export function publicReviews(app,db) {
   initHandoff(db);
+  publicApprovalMail(app,db);
   publicApprovals(app,db,{sendAudio,decideReview});
   function lookup(key,fields) {
     if (!/^[0-9a-f]{64}$/.test(key)) fail(404,'This review link is closed.');
@@ -205,11 +209,12 @@ export function publicReviews(app,db) {
   app.get('/review/:key',(req,res) => {
     const row = lookup(req.params.key,`review,title,script,decision,note,mime,expires,target,spots.station,
       COALESCE(v.edition,1) AS edition,(SELECT name FROM stations WHERE id=spots.station) AS studio`);
-    res.set('X-Robots-Tag','noindex, nofollow').send(reviewPage(row,{brand:publicBrand(db,row.station)}));
+    res.set('X-Robots-Tag','noindex, nofollow').send(reviewPage(row,{brand:publicBrand(db,row.station),onward:mutePanel(db,row.review)}));
   });
   for (const action of ['audio','download']) app.get('/review/:key/'+action,(req,res) => {
     const row = lookup(req.params.key,'takes.id,takes.spot,audio,mime,decision,title,target,COALESCE(v.edition,1) AS edition');
     if (action==='download' && row.decision!=='approved') fail(403,'Approve this recording to download it.');
+    if (action==='download') trackDelivery(db,req,res,[row.id]);
     sendAudio(req,res,row,action==='download');
   });
   app.post('/review/:key',(req,res) => {

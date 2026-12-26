@@ -213,6 +213,18 @@ The standard suggestions and website lookup require no AI credits. **Write three
 
 Three original 32-second instrumental beds are included for audition and use in the mixer. Choose **Add background music** on a saved studio take, preview the mix and save as a separate version. You can also supply your own licensed bed.
 
+In **My own**, paste an existing script and compare three delivery styles with your wording intact. A separate offer is optional. See [Edison Voice setup and permission controls](saas/EDISON-VOICE.md) before enabling private voices.
+
+### Campaigns, approval email and launch reporting
+
+Open any saved script or recording and choose **Create campaign**. Compare editable 15, 30 and 60-second drafts. **Advanced options** lets you select lengths, change the offer, add a seasonal theme or extra closing line, switch style or request AI writing. The built-in drafts use no credits. An AI batch uses one writing attempt, including provider failures. It sends the original copy or replacement offer, advertiser, required wording, closing line, style, season and requested lengths to OpenAI.
+
+A replacement offer starts fresh. Include the new dates and terms. The client's saved required wording still applies. Check dates, claims, restrictions and estimated read times in every draft. A long offer can exceed a short slot. Each variation has its own recording and approval. The original stays intact. **View campaign** in the library brings you back to the latest versions. From there, create one review link for eligible recordings belonging to the same client. Share that link manually.
+
+For individual recordings, an optional verified sender adds **Send review**, an optional reminder, decision notifications and an approved download link. Manual sharing remains available. See [Automated review emails](saas/APPROVAL-MAIL.md).
+
+Operators can open **Usage → Manage workspaces → Launch dashboard** for trial conversion, verified receipts, recording and approval activity, usage and estimated costs. See [Launch dashboard](saas/LAUNCH.md) for the metric definitions, tracking start and configurable cost assumptions.
+
 ### Keeping a draft while comparing scripts
 
 With browser session storage available, **New spot** restores all four styles, their openings, edits and selected client facts for 30 minutes in the same tab and sign-in. Return to the same starting page, either **New spot** or the individual client. **Save spot and open studio** saves only the selected script to the workspace. Unselected alternatives stay local and clear on successful save.

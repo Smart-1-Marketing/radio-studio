@@ -278,7 +278,7 @@ function readForm(body) {
   } else if (!/^[1-9]\d*$/.test(client) || !Number.isSafeInteger(Number(client))) {
     fail(400,'Choose a client or a spec spot.');
   }
-  if (tone==='custom' ? !script : !offer)
+  if (tone==='custom' ? !script : !offer && !script)
     fail(400,tone==='custom'?'Enter your script.':'Tell us what listeners should know.');
   const form={requestId,client,advertiser,offer,cta,tone,script,title,target:Number(target),hook:Number(hook)};
   const production=field('production',180);
@@ -349,7 +349,10 @@ function createSpot(db,station,form) {
 
   const {offer,cta,tone} = form;
   const title = form.title || business.name+' · '+tones[tone];
-  const brief = [business.name, offer || form.script.slice(0,1500), cta].filter(Boolean).join('\n');
+  const detail=[business.name,offer || form.script,cta].filter(Boolean).join('\n');
+  // The studio has a 4,000-character brief and a separate 8,000-character
+  // script. Never make a cut-down brief that omits the end of a producer's copy.
+  const brief=detail.length<=4000?detail:[business.name,'See the saved script for the full copy.',cta].filter(Boolean).join('\n');
   const script = form.script || sample(tone,business.name,offer,cta,form.target,form.hook,business.disclaimer);
   const spot = db.prepare('INSERT INTO spots(station,client,title,brief,script,target) VALUES (?,?,?,?,?,?)')
     .run(station,business.id,title,brief,script,form.target).lastInsertRowid;

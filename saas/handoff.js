@@ -5,6 +5,7 @@ import { rateLimit } from 'express-rate-limit';
 import { esc, page } from './views.js';
 import { versionFields } from './revisions.js';
 import { icon } from './icons.js';
+import { approvalMailPanel } from './approval-mail.js';
 
 export function qrLink(url,label) {
   // Encode locally. A private review or recording URL never goes to a QR service.
@@ -90,12 +91,12 @@ export function previousFeedback(db,spot) {
     </details>`;
 }
 
-export function handoffPanel(db,spot,take,origin,current,expired) {
+export function handoffPanel(db,spot,take,origin,current,expired,mailEnabled=false) {
   const path = '/spots/'+spot.id;
   const active = Boolean(take.review && take.expires>Date.now());
   const url = active ? origin+'/review/'+take.review : '';
   const decision = take.decision;
-  const contact = active && decision!=='changes'
+  const contact = (active || mailEnabled) && decision!=='changes'
     ? db.prepare('SELECT contact FROM client_profiles WHERE station=? AND client=?').get(spot.station,spot.client)?.contact : '';
   const receipt = decision && db.prepare('SELECT decided,reviewer FROM review_signoffs WHERE take=?').get(take.id);
   const approved = decision==='approved';
@@ -114,6 +115,7 @@ export function handoffPanel(db,spot,take,origin,current,expired) {
       <small>Individual and collection links close separately.</small></p>`:''}
     ${approved?`<a class="button light" href="${path}/package?take=${encodeURIComponent(take.id)}" download>${icon('download')} Download delivery ZIP</a>
       <small>Original audio, script and approval record</small>`:''}
+    ${expired?'':approvalMailPanel(db,spot,take,current,mailEnabled,contact)}
     ${active?`<label>Private link · expires ${local(take.expires)}
       <input id="review-link" readonly value="${esc(url)}"></label>
       <div class="share-actions"><button type="button" id="copy-link">${icon('copy',16)} Copy review link</button>
@@ -131,7 +133,7 @@ export function handoffPanel(db,spot,take,origin,current,expired) {
       </details>`:`<p>${approved?'Give the client a fresh download link. The approval stays with this take.':
         'Anyone with the private link can listen, request changes or approve and download this take. The link lasts seven days.'}</p>
         <form method="post" action="${path}/share">${current}
-          <button class="button light">${icon('send',17)} ${approved?'Create download link':'Create review link'}</button>
+          <button class="button ${mailEnabled && !approved?'quiet':'light'}">${icon('send',17)} ${approved?'Create download link':'Create review link'}</button>
         </form>`}
   </section>`;
 }
