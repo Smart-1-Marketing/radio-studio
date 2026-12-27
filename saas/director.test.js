@@ -111,9 +111,26 @@ test('AI adapter requests JSON without remote storage and rejects unfinished res
     const payload=JSON.parse(options.body);
     assert.equal(payload.store,false);
     assert.deepEqual(JSON.parse(payload.input),input);
+    assert.equal(payload.text.format.type,'json_schema');
+    assert.equal(payload.text.format.strict,true);
+    const schema=payload.text.format.schema;
+    assert.equal(schema.additionalProperties,false);
+    assert.deepEqual(schema.required,Object.keys(scripts));
+    assert.deepEqual(Object.keys(schema.properties),Object.keys(scripts));
+    assert.ok(Object.values(schema.properties).every(v=>v.type==='string'));
     return Response.json({status,output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(scripts)}]}]});
   }});
   assert.deepEqual(await director(input),scripts);
   status='incomplete';
   await assert.rejects(()=>director(input));
+});
+
+test('writer reports only a status and a known failure category to operators',async()=>{
+  const lines=[];
+  for (const code of ['insufficient_quota','sensitive-code',null]) {
+    const director=createDirector({key:'sensitive-key',log:line=>lines.push(line),
+      request:async()=>Response.json({error:{code,message:'sensitive brief'}},{status:429})});
+    await assert.rejects(()=>director({offer:'test'}),/^Error: Director unavailable$/);
+  }
+  assert.deepEqual(lines,['Radio writer HTTP 429 insufficient_quota','Radio writer HTTP 429','Radio writer HTTP 429']);
 });
