@@ -73,6 +73,7 @@ export function createApp({ db, origin, writeScripts, researchBusiness, readHome
   app.disable('x-powered-by');
   // Server-to-server handlers authenticate independently of browser sessions.
   const relay = registerTrialDispatch(app,origin,trialFetch);
+  sendApprovalMail?.register?.(app);
   registerEdison(app,db);
   const refreshPayments = registerWebhook(app,db,billing);
   app.use((req, res, next) => {
@@ -248,13 +249,14 @@ export function createApp({ db, origin, writeScripts, researchBusiness, readHome
   registerSpecClient(app,db);
   stationAudio(app, db, renderVoice, stockReads);
   registerMixSave(app,db);
-  registerApprovalMail(app,{db,origin,sendApprovalMail});
+  registerApprovalMail(app,{db,origin,sendApprovalMail,sessionStation});
   stationSnap(app,db,origin);
   stationEdisonVoice(app,db,origin,edisonVoice);
   stationRevisions(app, db);
   registerCampaigns(app,{db,writer:campaignWriter,sessionStation});
   registerLibrary(app, db);
   app.get('/spots/:id',(req,res) => {
+    const mail=sendApprovalMail?.ready ? sendApprovalMail.available() && sendApprovalMail.channel : Boolean(sendApprovalMail);
     if (!req.spot.client && req.spot.version===1 && req.spot.brief.includes('\n') &&
         db.prepare('SELECT 1 FROM quickstart_requests WHERE station=? AND spot=?').get(req.station.id,req.spot.id)) {
       req.spot.advertiser=req.spot.brief.split('\n',1)[0].trim();
@@ -284,7 +286,7 @@ export function createApp({ db, origin, writeScripts, researchBusiness, readHome
       brand, edition, draftKey:digest(req.sessionHash+'-draft-'+req.spot.id),
       notice: req.station.expired ? '' : profileNotice+(quotaNotice(db,req.station.id,{writing:writeScripts && !options,render:Boolean((renderVoice || edisonVoice) && req.spot.script)}) || ''),
       clients, options: JSON.parse(options || '[]'), canWrite: Boolean(writeScripts),
-      ...audioPanel(db,req.spot,origin,Boolean(renderVoice),req.station.expired,Boolean(sendApprovalMail)),
+      ...audioPanel(db,req.spot,origin,Boolean(renderVoice),req.station.expired,mail),
       snap:edisonVoicePanel(db,req.spot,recorded,req.station.expired,edisonVoice)+snapPanel(db,req.spot,recorded,req.station.expired),
       history:scriptHistory(db,req.spot),
       revisions: revisionPanel(db,req.spot,req.station.expired),

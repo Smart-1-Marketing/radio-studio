@@ -1,4 +1,6 @@
 import 'dotenv/config';
+import { createSuiteApprovalSender } from './suite-approval.js';
+import { checkProduction } from './production-check.js';
 import { createApprovalSender, startApprovalWorker } from './approval-mail.js';
 import { createDirector, createCampaignWriter, stockVoices } from './director.js';
 import { createEdisonVoice } from './edison-voice.js';
@@ -57,7 +59,11 @@ if (process.argv[2] === 'check-billing') {
   }
   const billing = startBilling();
   if (billing?.live && url.protocol!=='https:') throw new Error('Live billing requires an HTTPS origin.');
-  const sendApprovalMail=createApprovalSender();
+  const sendApprovalMail=createSuiteApprovalSender(url.origin) || createApprovalSender();
   createApp({db,billing,director,campaignWriter,sendApprovalMail,stockReads:Object.keys(voices),edisonVoice:createEdisonVoice(),origin:url.origin,researchBusiness,writeScripts,renderVoice,sendReset:createResetSender()}).listen(port, () => console.log('Radio Studio workspace at ' + url.origin));
   startApprovalWorker({db,origin:url.origin,sendApprovalMail});
+  if (sendApprovalMail?.ready) void sendApprovalMail.ready().then(ready=>
+    console.log('Radio Studio Suite approvals '+(ready?'available':'waiting for EDISON')));
+  void checkProduction({db,origin:url.origin,director,renderVoice})
+    .catch(()=>console.error('Radio Studio production check unavailable.'));
 }
