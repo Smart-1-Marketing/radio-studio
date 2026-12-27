@@ -155,6 +155,8 @@ The production launch check runs only for `RADIO_SAAS_CHECK_RUN=juniper-1` on th
 
 Under the same launch setting, a separate one-time access check looks up the configured OpenAI model and ElevenLabs stock voice and counts input tokens for the Director's fictional brief. Look for `Radio access` in the Render app logs. These checks generate no script or recording. A successful lookup confirms read access only. A restricted key may have generation permission without lookup permission. Writer failures log the upstream HTTP status and recognized error categories only.
 
+The original Juniper run stopped during writing before narration began. For that specific launch record, a second marker reserves the unused stock read for the built-in 15-second script. The log distinguishes `PASS sample` from `PASS director`. A sample pass verifies the voice, approval and download path only. No writing request is repeated.
+
 For other hosts, start this entry point as its own Node 24 service with `npm run saas`. Set `RADIO_SAAS_URL` to its public HTTPS origin, and `RADIO_SAAS_DATA_DIR` to a directory on a persistent disk. Create invitations using that same service and disk. An optional `OPENAI_API_KEY` enables the existing commercial script writer. Each organization gets ten sets of scripts per UTC day during the pilot. Each request writes three styles. A failed generation counts toward that allowance. Manual scripts work without a provider.
 
 ### Trial, team and account recovery

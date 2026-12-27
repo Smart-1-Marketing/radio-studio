@@ -81,6 +81,47 @@ test('provider failures consume the claim without logging errors or repeating us
   assert.deepEqual(lines,['Radio production check FAIL render HTTP 502']);
 });
 
+function legacyCheck(db,time) {
+  db.exec('CREATE TABLE production_checks(run TEXT PRIMARY KEY, attempted INTEGER NOT NULL)');
+  db.prepare("INSERT INTO production_checks VALUES ('juniper-1',?)").run(Date.parse(time));
+}
+
+test('only the verified pre-render failure can finish the unused stock read, with no second AI draft',async t=>{
+  const {args,lines,requests,file}=setup(t);
+  legacyCheck(args.db,'2026-12-27T01:25:43.900Z');
+  const next=new DatabaseSync(file);
+  try {
+    await Promise.all([checkProduction(args),checkProduction({...args,db:next})]);
+    await checkProduction({...args,db:next});
+  } finally { next.close(); }
+  assert.equal(args.director.mock.callCount(),0);
+  assert.equal(args.renderVoice.mock.callCount(),1);
+  assert.match(args.renderVoice.mock.calls[0].arguments[0],/Meet at Juniper Coffee/);
+  assert.ok(!requests.some(r=>r.path==='/director'));
+  assert.deepEqual(lines,['Radio production check PASS sample save render share approval download bytes=2048']);
+});
+
+test('failed remaining voice work is consumed before the provider request and cannot repeat',async t=>{
+  const {args,lines}=setup(t);
+  legacyCheck(args.db,'2026-12-27T01:25:43.900Z');
+  args.renderVoice=t.mock.fn(async()=>{throw new Error('sensitive error');});
+  await checkProduction(args);
+  await checkProduction(args);
+  assert.equal(args.director.mock.callCount(),0);
+  assert.equal(args.renderVoice.mock.callCount(),1);
+  assert.deepEqual(lines,['Radio production check FAIL render HTTP 502']);
+});
+
+test('other old launch records never claim a new script or narration',async t=>{
+  const {args,lines,requests}=setup(t);
+  legacyCheck(args.db,'2026-12-27T01:25:41.999Z');
+  await checkProduction(args);
+  args.db.prepare('UPDATE production_checks SET attempted=?').run(Date.parse('2026-12-27T01:25:45Z'));
+  await checkProduction(args);
+  assert.deepEqual(requests,[]);
+  assert.deepEqual(lines,[]);
+});
+
 test('oversized drafts stop before paid narration',async t=>{
   const {args,lines}=setup(t);
   args.director=async()=>({...scripts,conversational:'word '.repeat(500)});

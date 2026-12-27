@@ -6,17 +6,27 @@ import { join } from 'node:path';
 import { createApp } from './app.js';
 import { digest, openDatabase, token, transaction } from './db.js';
 import { radioOrigin } from './edison-sso.js';
-import { example } from './quickstart-tools.js';
+import { example, sample } from './quickstart-tools.js';
 import { defaultWriterModel, directorPayload, providerStatus } from './director.js';
 
-// The only write to the persistent database. Commit before opening the studio
-// so a crash or a second instance cannot trigger another paid provider call.
+// Only markers are written to the persistent database. Commit before opening
+// the studio so a crash or a second instance cannot repeat a provider call.
 function claim(db,run) {
   return transaction(db,()=>{
     db.exec('CREATE TABLE IF NOT EXISTS production_checks(run TEXT PRIMARY KEY, attempted INTEGER NOT NULL)');
     return db.prepare('INSERT INTO production_checks VALUES (?,?) ON CONFLICT(run) DO NOTHING')
       .run(run,Date.now()).changes;
   });
+}
+
+// Only this original run is known (from its Render log) to have stopped
+// at /director before it could call /render. Other legacy markers don't
+// identify the failed step. Never assume their voice budget is unused.
+function unfinishedVoice(db,run) {
+  const row=db.prepare('SELECT attempted FROM production_checks WHERE run=?').get(run);
+  return row?.attempted>=Date.parse('2026-12-27T01:25:42Z') &&
+    row.attempted<Date.parse('2026-12-27T01:25:45Z') &&
+    claim(db,run+'-stock');
 }
 
 // A separate one-time preflight. This never generates copy or audio and
@@ -68,9 +78,12 @@ export async function checkProduction({origin,db,director,renderVoice,env=proces
   // handler before closing SQLite. A late provider result is discarded.
   const {promise:closed,resolve:stop}=Promise.withResolvers();
   const guarded=provider=>(...args)=>Promise.race([closed,provider(...args)]);
-  let step='claim',dir,scratch,server,app,status,bytes;
+  let step='claim',dir,scratch,server,app,status,bytes,fromSample=false;
   try {
-    if (!claim(db,run)) return;
+    if (!claim(db,run)) {
+      if (!unfinishedVoice(db,run)) return;
+      fromSample=true;
+    }
     step='setup';
     dir=mkdtempSync(join(tmpdir(),'radio-check-'));
     scratch=openDatabase(dir);
@@ -81,7 +94,7 @@ export async function checkProduction({origin,db,director,renderVoice,env=proces
     }).listen(0,'127.0.0.1');
     await once(server,'listening');
     const base='http://127.0.0.1:'+server.address().port;
-    app=createApp({db:scratch,origin:base,director:guarded(director),renderVoice:guarded(renderVoice)});
+    app=createApp({db:scratch,origin:base,director:fromSample?undefined:guarded(director),renderVoice:guarded(renderVoice)});
     scratch.exec("INSERT INTO stations VALUES(1,'Check','studio@example.test','','')");
     const session=token();
     scratch.prepare('INSERT INTO sessions VALUES (?,1,?)').run(digest(session),Date.now()+300_000);
@@ -102,8 +115,13 @@ export async function checkProduction({origin,db,director,renderVoice,env=proces
     }
 
     const brief={...example,client:'spec',target:'15',pace:'156'};
-    const drafts=await request('director','/director',200,{...brief,request_id:token()});
-    const script=JSON.parse(drafts.data).options.conversational;
+    let script;
+    if (fromSample) {
+      script=sample('conversational',brief.advertiser,brief.offer,brief.cta,15);
+    } else {
+      const drafts=await request('director','/director',200,{...brief,request_id:token()});
+      script=JSON.parse(drafts.data).options.conversational;
+    }
     if (!script || script.length>450) throw new Error();
     await request('save','/start',303,{...brief,request_id:token(),tone:'conversational',script});
     await request('render','/spots/1/render',303,{version:1,take:'',read:'natural'});
@@ -136,6 +154,7 @@ export async function checkProduction({origin,db,director,renderVoice,env=proces
     try { scratch?.close(); } catch { step='cleanup'; bytes=0; }
     try { if (dir) rmSync(dir,{recursive:true,force:true}); } catch { step='cleanup'; bytes=0; }
   }
-  log(bytes ? 'Radio production check PASS director save render share approval download bytes='+bytes
+  const source=fromSample?'sample':'director';
+  log(bytes ? 'Radio production check PASS '+source+' save render share approval download bytes='+bytes
     : 'Radio production check FAIL '+step+(status?' HTTP '+status:''));
 }
