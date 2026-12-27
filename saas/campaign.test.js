@@ -167,9 +167,13 @@ test('campaign adapter requests length-keyed JSON with provider storage disabled
     const data=JSON.parse(opts.body);
     assert.equal(data.store,false);
     assert.match(data.instructions,/requested length/);
+    assert.equal(data.text.format.type,'json_schema');
+    assert.equal(data.text.format.strict,true);
+    assert.deepEqual(data.text.format.schema.required,['15']);
+    assert.deepEqual(data.text.format.schema.properties,{'15':{type:'string'}});
     return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text:'{"15":"Short read."}'}]}]});
   }});
-  assert.deepEqual(await writer({}),{15:'Short read.'});
+  assert.deepEqual(await writer({lengths:[{seconds:15,maxWords:37}]}),{15:'Short read.'});
 });
 
 test('shortening preserves the offer, full terms and CTA even if the read still runs long',()=>{

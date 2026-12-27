@@ -153,6 +153,8 @@ The Smart 1 Render workspace uses `saas/render.yaml` on `main`. Its provider set
 
 The production launch check runs only for `RADIO_SAAS_CHECK_RUN=juniper-1` on the registered Radio origin with both providers configured. It consumes at most one writing request and one stock voice request per persistent database. It saves a marker before the first request, uses an isolated temporary workspace for approval and download, deletes the test files and logs a pass or failed stage. It sends no emails and never creates a cloned voice. Check the Render app logs for `Radio production check`. The marker prevents replays on subsequent deployments.
 
+Under the same launch setting, a separate one-time access check looks up the configured OpenAI model and ElevenLabs stock voice and counts input tokens for the Director's fictional brief. Look for `Radio access` in the Render app logs. These checks generate no script or recording. A successful lookup confirms read access only. A restricted key may have generation permission without lookup permission. Writer failures log the upstream HTTP status and recognized error categories only.
+
 For other hosts, start this entry point as its own Node 24 service with `npm run saas`. Set `RADIO_SAAS_URL` to its public HTTPS origin, and `RADIO_SAAS_DATA_DIR` to a directory on a persistent disk. Create invitations using that same service and disk. An optional `OPENAI_API_KEY` enables the existing commercial script writer. Each organization gets ten sets of scripts per UTC day during the pilot. Each request writes three styles. A failed generation counts toward that allowance. Manual scripts work without a provider.
 
 ### Trial, team and account recovery

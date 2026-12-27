@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { radioOrigin } from './edison-sso.js';
-import { checkProduction } from './production-check.js';
+import { checkAccess, checkProduction } from './production-check.js';
+import { createDirector } from './director.js';
 
 const scripts={conversational:'Juniper Coffee on Saturday.',playful:'Wake up!',direct:'Bring a friend.'};
 const audio=Buffer.alloc(2048);
@@ -121,4 +122,39 @@ test('a changed download fails even if its headers and byte length still match',
   });
   await checkProduction(args);
   assert.deepEqual(lines,['Radio production check FAIL download']);
+});
+
+test('access checks stay separate from generation, use the real format and reveal no provider content',async t=>{
+  const {args,lines}=setup(t);
+  await checkProduction(args);
+  lines.length=0;
+  const env={...args.env,OPENAI_API_KEY:'writer-test',ELEVENLABS_API_KEY:'voice-test',RADIO_SAAS_VOICE_ID:'test-id'};
+  const calls=[];
+  const request=async(url,opts)=>{
+    calls.push([url,opts]);
+    if (url.includes('/voices/')) return Response.json({detail:{status:'missing_permissions',message:'private'}},{status:403});
+    if (url.includes('/models/')) throw new Error('Private network info');
+    return Response.json({input_tokens:300});
+  };
+  for (const changes of [{origin:'http://localhost:3100'},{env:{}},{env:{...env,RADIO_SAAS_CHECK_RUN:''}}])
+    await checkAccess({...args,env,request,...changes});
+  assert.equal(calls.length,0);
+  await Promise.all([checkAccess({...args,env,request}),checkAccess({...args,env,request})]);
+  await checkProduction(args);
+  assert.equal(args.director.mock.callCount(),1);
+  assert.equal(args.renderVoice.mock.callCount(),1);
+  assert.deepEqual(calls.map(([url])=>url),['https://api.openai.com/v1/models/gpt-4.1-mini',
+    'https://api.openai.com/v1/responses/input_tokens','https://api.elevenlabs.io/v1/voices/test-id']);
+  assert.ok(calls.every(([,opts])=>opts.redirect==='error' && opts.signal));
+  assert.deepEqual(calls[2][1].headers,{'xi-api-key':'voice-test'});
+  assert.equal(calls[1][1].headers.Authorization,'Bearer writer-test');
+  assert.ok(!calls[0][1].body && !calls[2][1].body);
+  const writer=createDirector({key:'test',request:async(url,opts)=>{
+    const {store,max_output_tokens,...format}=JSON.parse(opts.body);
+    assert.deepEqual(format,JSON.parse(calls[1][1].body));
+    return Response.json({status:'completed',output:[{type:'message',content:[{type:'output_text',text:JSON.stringify(scripts)}]}]});
+  }});
+  assert.deepEqual(await writer(args.director.mock.calls[0].arguments[0]),scripts);
+  assert.deepEqual(lines.sort(),['Radio access model unavailable','Radio access script format HTTP 200',
+    'Radio access stock voice HTTP 403 missing_permissions']);
 });

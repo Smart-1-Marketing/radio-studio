@@ -1,6 +1,6 @@
 import 'dotenv/config';
 import { createSuiteApprovalSender } from './suite-approval.js';
-import { checkProduction } from './production-check.js';
+import { checkAccess, checkProduction } from './production-check.js';
 import { createApprovalSender, startApprovalWorker } from './approval-mail.js';
 import { createDirector, createCampaignWriter, stockVoices } from './director.js';
 import { createEdisonVoice } from './edison-voice.js';
@@ -64,6 +64,7 @@ if (process.argv[2] === 'check-billing') {
   startApprovalWorker({db,origin:url.origin,sendApprovalMail});
   if (sendApprovalMail?.ready) void sendApprovalMail.ready().then(ready=>
     console.log('Radio Studio Suite approvals '+(ready?'available':'waiting for EDISON')));
+  void checkAccess({db,origin:url.origin}).catch(()=>console.error('Radio Studio access check unavailable.'));
   void checkProduction({db,origin:url.origin,director,renderVoice})
     .catch(()=>console.error('Radio Studio production check unavailable.'));
 }

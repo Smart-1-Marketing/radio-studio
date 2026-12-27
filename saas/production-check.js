@@ -7,6 +7,7 @@ import { createApp } from './app.js';
 import { digest, openDatabase, token, transaction } from './db.js';
 import { radioOrigin } from './edison-sso.js';
 import { example } from './quickstart-tools.js';
+import { defaultWriterModel, directorPayload, providerStatus } from './director.js';
 
 // The only write to the persistent database. Commit before opening the studio
 // so a crash or a second instance cannot trigger another paid provider call.
@@ -16,6 +17,34 @@ function claim(db,run) {
     return db.prepare('INSERT INTO production_checks VALUES (?,?) ON CONFLICT(run) DO NOTHING')
       .run(run,Date.now()).changes;
   });
+}
+
+// A separate one-time preflight. This never generates copy or audio and
+// never tries another provider if a key lacks a particular read permission.
+export async function checkAccess({db,origin,env=process.env,request=fetch,log=console.log}) {
+  const {OPENAI_API_KEY:key,ELEVENLABS_API_KEY:voiceKey,RADIO_SAAS_VOICE_ID:voice,
+    RADIO_SAAS_DIRECTOR_MODEL:model=defaultWriterModel}=env;
+  if (origin!==radioOrigin || env.RADIO_SAAS_CHECK_RUN!=='juniper-1' || !key || !voiceKey ||
+      !voice || !claim(db,'juniper-1-access')) return;
+  async function check(label,url,options) {
+    let result='unavailable';
+    try {
+      const response=await request(url,{...options,redirect:'error',signal:AbortSignal.timeout(12000)});
+      result=await providerStatus(response);
+    } catch { /* Never log a request or response body. */ }
+    log('Radio access '+label+' '+result);
+  }
+  const payload=directorPayload({...example,script:'',direction:'',required:'',seconds:15,wordBudget:39},model);
+  const headers={Authorization:'Bearer '+key.trim(),'Content-Type':'application/json'};
+  await Promise.all([
+    check('model','https://api.openai.com/v1/models/'+encodeURIComponent(model),{headers}),
+    check('script format','https://api.openai.com/v1/responses/input_tokens',{
+      method:'POST',headers,body:JSON.stringify(payload)
+    }),
+    check('stock voice','https://api.elevenlabs.io/v1/voices/'+encodeURIComponent(voice),{
+      headers:{'xi-api-key':voiceKey.trim()}
+    })
+  ]);
 }
 
 // Look for an MPEG Layer III frame after the optional ID3v2 metadata.
