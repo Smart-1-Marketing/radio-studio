@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { rehearsal } from './rehearsal.js';
 import { createSuiteApprovalSender } from './suite-approval.js';
 import { checkAccess, checkProduction } from './production-check.js';
 import { createApprovalSender, startApprovalWorker } from './approval-mail.js';
@@ -60,7 +61,15 @@ if (process.argv[2] === 'check-billing') {
   const billing = startBilling();
   if (billing?.live && url.protocol!=='https:') throw new Error('Live billing requires an HTTPS origin.');
   const sendApprovalMail=createSuiteApprovalSender(url.origin) || createApprovalSender();
-  createApp({db,billing,director,campaignWriter,sendApprovalMail,stockReads:Object.keys(voices),edisonVoice:createEdisonVoice(),origin:url.origin,researchBusiness,writeScripts,renderVoice,sendReset:createResetSender()}).listen(port, () => console.log('Radio Studio workspace at ' + url.origin));
+  const proof=await rehearsal({origin:url.origin,root:process.env.RADIO_SAAS_DATA_DIR,
+    config:process.env.RADIO_SAAS_REHEARSAL}).catch(()=>console.error('Radio rehearsal unavailable.'));
+  if (proof) console.log('Radio rehearsal ready.');
+  createApp({db,rehearsal:proof,billing,director,campaignWriter,sendApprovalMail,stockReads:Object.keys(voices),edisonVoice:createEdisonVoice(),origin:url.origin,researchBusiness,writeScripts,renderVoice,sendReset:createResetSender()}).listen(port, () => {
+    console.log('Radio Studio workspace at ' + url.origin);
+    if (proof && process.env.RADIO_SAAS_REHEARSAL) void proof.verify(port).then(bytes=>{
+      if (bytes) console.log('Radio rehearsal PASS review locked approval download bytes='+bytes);
+    }).catch(()=>console.error('Radio rehearsal verification failed.'));
+  });
   startApprovalWorker({db,origin:url.origin,sendApprovalMail});
   if (sendApprovalMail?.ready) void sendApprovalMail.ready().then(ready=>
     console.log('Radio Studio Suite approvals '+(ready?'available':'waiting for EDISON')));

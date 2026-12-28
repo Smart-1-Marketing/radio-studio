@@ -60,7 +60,7 @@ async function hashPassword(password) {
   return {salt,verifier:(await derive(password,salt,64)).toString('hex')};
 }
 
-export function createApp({ db, origin, writeScripts, researchBusiness, readHomepage, renderVoice, stockReads=renderVoice?['natural']:[], director, campaignWriter, edisonVoice, sendApprovalMail, sendReset, sendTrial, trialFetch, billing=null, edisonFetch }) {
+export function createApp({ db, origin, rehearsal, writeScripts, researchBusiness, readHomepage, renderVoice, stockReads=renderVoice?['natural']:[], director, campaignWriter, edisonVoice, sendApprovalMail, sendReset, sendTrial, trialFetch, billing=null, edisonFetch }) {
   initTeam(db);
   initBilling(db);
   initSuite(db);
@@ -99,6 +99,7 @@ export function createApp({ db, origin, writeScripts, researchBusiness, readHome
   }
   app.get('/healthz', (req, res) => res.json({ ok: db.prepare('SELECT 1 AS ok').get().ok === 1 }));
   initBranding(db);
+  if (rehearsal) app.use(rehearsal.route);
   publicReviews(app, db);
   registerMicrophone(app);
   publicSnap(app,db);
