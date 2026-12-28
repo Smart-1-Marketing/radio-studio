@@ -1,6 +1,7 @@
 import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { createPublicKey, publicEncrypt } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from './app.js';
@@ -73,15 +74,25 @@ function mp3(bytes) {
 
 export async function checkProduction({origin,db,director,renderVoice,env=process.env,log=console.log}) {
   const run=env.RADIO_SAAS_CHECK_RUN;
-  if (run!=='juniper-1' || origin!==radioOrigin || typeof director!=='function' || typeof renderVoice!=='function') return;
+  const writing=run==='juniper-writer';
+  if (origin!==radioOrigin || typeof director!=='function' ||
+      (!writing && (run!=='juniper-1' || typeof renderVoice!=='function'))) return;
   // If the local connection drops, let even a pending render leave its
   // handler before closing SQLite. A late provider result is discarded.
   const {promise:closed,resolve:stop}=Promise.withResolvers();
   const guarded=provider=>(...args)=>Promise.race([closed,provider(...args)]);
-  let step='claim',dir,scratch,server,app,status,bytes,fromSample=false;
+  let step='claim',dir,scratch,server,app,status,bytes,fromSample=false,publicKey,exported;
   try {
+    if (writing) {
+      // The fictional brief is fixed. Export only the three validated scripts,
+      // sealed for the operator. No API response, voice, identity or review URL.
+      step='export configuration';
+      publicKey=createPublicKey({key:Buffer.from(env.RADIO_SAAS_CHECK_PUBLIC_KEY,'base64'),format:'der',type:'spki'});
+      if (publicKey.asymmetricKeyType!=='rsa' || publicKey.asymmetricKeyDetails.modulusLength!==3072) throw new Error();
+      step='claim';
+    }
     if (!claim(db,run)) {
-      if (!unfinishedVoice(db,run)) return;
+      if (writing || !unfinishedVoice(db,run)) return;
       fromSample=true;
     }
     step='setup';
@@ -94,7 +105,8 @@ export async function checkProduction({origin,db,director,renderVoice,env=proces
     }).listen(0,'127.0.0.1');
     await once(server,'listening');
     const base='http://127.0.0.1:'+server.address().port;
-    app=createApp({db:scratch,origin:base,director:fromSample?undefined:guarded(director),renderVoice:guarded(renderVoice)});
+    app=createApp({db:scratch,origin:base,director:fromSample?undefined:guarded(director),
+      renderVoice:writing?undefined:guarded(renderVoice)});
     scratch.exec("INSERT INTO stations VALUES(1,'Check','studio@example.test','','')");
     const session=token();
     scratch.prepare('INSERT INTO sessions VALUES (?,1,?)').run(digest(session),Date.now()+300_000);
@@ -115,32 +127,50 @@ export async function checkProduction({origin,db,director,renderVoice,env=proces
     }
 
     const brief={...example,client:'spec',target:'15',pace:'156'};
-    let script;
+    if (writing) {
+      brief.client='new';
+      brief.direction='Write 29 to 34 words per script. Make a coffee date with a friend the hook. Say Juniper Coffee, Saturday, two coffees for the price of one, and Oak Street before noon. No invented offers or details.';
+    }
+    let script,options;
     if (fromSample) {
       script=sample('conversational',brief.advertiser,brief.offer,brief.cta,15);
     } else {
       const drafts=await request('director','/director',200,{...brief,request_id:token()});
-      script=JSON.parse(drafts.data).options.conversational;
+      options=JSON.parse(drafts.data).options;
+      script=options.conversational;
     }
     if (!script || script.length>450) throw new Error();
     await request('save','/start',303,{...brief,request_id:token(),tone:'conversational',script});
-    await request('render','/spots/1/render',303,{version:1,take:'',read:'natural'});
-    const {id}=scratch.prepare('SELECT id FROM takes WHERE spot=1').get();
-    const producer=await request('audio','/spots/1/audio?download=1&take='+id,200);
-    if (!mp3(producer.data)) throw new Error();
-    await request('share','/spots/1/share',303,{version:1,take:id});
-    const studio=await request('link','/spots/1',200);
-    const link=/id="review-link" readonly value="([^"]+)"/.exec(studio.data.toString())?.[1];
-    const review=link?.slice(base.length);
-    if (!link?.startsWith(base) || !/^\/review\/[a-f0-9]{64}$/.test(review)) throw new Error();
-    await request('review',review,200);
-    await request('locked',review+'/download',403);
-    await request('approval',review,303,{decision:'approved'});
-    const file=await request('download',review+'/download',200);
-    if (!file.headers.get('content-type')?.startsWith('audio/mpeg') ||
-        !/^attachment;.*\.mp3/i.test(file.headers.get('content-disposition')) ||
-        !file.data.equals(producer.data)) throw new Error();
-    bytes=file.data.length;
+    if (writing) {
+      const saved=await request('script','/spots/1/script.txt',200);
+      if (saved.data.toString()!==script || !scratch.prepare('SELECT 1 FROM spots WHERE id=1 AND client=1').get()) throw new Error();
+      step='export';
+      const data=Buffer.from(JSON.stringify(options));
+      const chunks=[];
+      for (let i=0;i<data.length;i+=300) {
+        chunks.push(publicEncrypt({key:publicKey,oaepHash:'sha256'},data.subarray(i,i+300)).toString('base64'));
+      }
+      for (const [n,value] of chunks.entries()) log('Radio fictional drafts '+n+'/'+chunks.length+' '+value);
+      exported=true;
+    } else {
+      await request('render','/spots/1/render',303,{version:1,take:'',read:'natural'});
+      const {id}=scratch.prepare('SELECT id FROM takes WHERE spot=1').get();
+      const producer=await request('audio','/spots/1/audio?download=1&take='+id,200);
+      if (!mp3(producer.data)) throw new Error();
+      await request('share','/spots/1/share',303,{version:1,take:id});
+      const studio=await request('link','/spots/1',200);
+      const link=/id="review-link" readonly value="([^"]+)"/.exec(studio.data.toString())?.[1];
+      const review=link?.slice(base.length);
+      if (!link?.startsWith(base) || !/^\/review\/[a-f0-9]{64}$/.test(review)) throw new Error();
+      await request('review',review,200);
+      await request('locked',review+'/download',403);
+      await request('approval',review,303,{decision:'approved'});
+      const file=await request('download',review+'/download',200);
+      if (!file.headers.get('content-type')?.startsWith('audio/mpeg') ||
+          !/^attachment;.*\.mp3/i.test(file.headers.get('content-disposition')) ||
+          !file.data.equals(producer.data)) throw new Error();
+      bytes=file.data.length;
+    }
   } catch {
     // Never print provider errors, generated copy, review URLs or session data.
   } finally {
@@ -151,9 +181,10 @@ export async function checkProduction({origin,db,director,renderVoice,env=proces
         server.closeAllConnections();
       });
     }
-    try { scratch?.close(); } catch { step='cleanup'; bytes=0; }
-    try { if (dir) rmSync(dir,{recursive:true,force:true}); } catch { step='cleanup'; bytes=0; }
+    try { scratch?.close(); } catch { step='cleanup'; bytes=0; exported=false; }
+    try { if (dir) rmSync(dir,{recursive:true,force:true}); } catch { step='cleanup'; bytes=0; exported=false; }
   }
+  if (exported) return log('Radio production check PASS director client save script');
   const source=fromSample?'sample':'director';
   log(bytes ? 'Radio production check PASS '+source+' save render share approval download bytes='+bytes
     : 'Radio production check FAIL '+step+(status?' HTTP '+status:''));
