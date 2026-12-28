@@ -199,3 +199,30 @@ test('access checks stay separate from generation, use the real format and revea
   assert.deepEqual(lines.sort(),['Radio access model unavailable','Radio access script format HTTP 200',
     'Radio access stock voice HTTP 403 missing_permissions']);
 });
+
+test('writer-only check exports three synthetic drafts once after saving the client and never renders',async t=>{
+  const {generateKeyPairSync,privateDecrypt}=await import('node:crypto');
+  const {publicKey,privateKey}=generateKeyPairSync('rsa',{modulusLength:3072});
+  const {args,requests,lines}=setup(t);
+  args.env.RADIO_SAAS_CHECK_RUN='juniper-writer';
+  await checkProduction(args);
+  assert.deepEqual(lines.splice(0),['Radio production check FAIL export configuration']);
+  assert.equal(requests.length,0);
+  args.env.RADIO_SAAS_CHECK_PUBLIC_KEY=publicKey.export({type:'spki',format:'der'}).toString('base64');
+  const options={...scripts,playful:'Wake up! '.repeat(50).trim()};
+  args.director=t.mock.fn(async()=>options);
+  await Promise.all([checkProduction(args),checkProduction(args)]);
+  await checkProduction(args);
+  assert.equal(args.director.mock.callCount(),1);
+  assert.equal(args.renderVoice.mock.callCount(),0);
+  assert.deepEqual(requests.map(x=>x.path),['/director','/start','/spots/1/script.txt']);
+  assert.equal(lines.pop(),'Radio production check PASS director client save script');
+  assert.doesNotMatch(lines.join(' '),/Juniper Coffee|Wake up|example.test/);
+  const clear=Buffer.concat(lines.map((line,n)=>{
+    const field=line.split(' ');
+    assert.equal(field[3],n+'/'+lines.length);
+    return privateDecrypt({key:privateKey,oaepHash:'sha256'},Buffer.from(field[4],'base64'));
+  }));
+  assert.deepEqual(JSON.parse(clear),options);
+  assert.equal(args.db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE name='clients'").get().n,0);
+});
